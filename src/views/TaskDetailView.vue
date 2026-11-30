@@ -1,0 +1,123 @@
+<template>
+  <div class="view">
+    <div class="page-title">任务详情 <span class="muted" style="font-size:14px">{{ taskId }}</span></div>
+    <div class="page-sub">数据来源 GET /api/v1/tasks/{id} · /timeline · /subtasks/{agent} · /evidence</div>
+    <div class="error-box" v-if="error">{{ error }}</div>
+
+    <div class="kpi-row" v-if="t">
+      <div class="card"><div class="muted" style="font-size:12px">状态</div><div class="metric" style="font-size:20px">{{ t.status }}</div></div>
+      <div class="card"><div class="muted" style="font-size:12px">结论</div><div class="metric" style="font-size:20px">{{ t.decision || '—' }}</div></div>
+      <div class="card"><div class="muted" style="font-size:12px">条码</div><div class="metric" style="font-size:20px">{{ t.barcode || '—' }}</div></div>
+      <div class="card"><div class="muted" style="font-size:12px">包裹号</div><div class="metric" style="font-size:20px">{{ t.parcel_id || '—' }}</div></div>
+      <div class="card"><div class="muted" style="font-size:12px">风险等级</div><div class="metric" style="font-size:20px">{{ t.risk_level || '—' }}</div></div>
+    </div>
+
+    <!-- 各 Agent 版本结论（versions_json） -->
+    <div class="card" v-if="t" style="margin-bottom:14px">
+      <h3>各 Agent 结论与版本</h3>
+      <table><thead><tr><th>Agent</th><th>结论</th><th>依据</th></tr></thead>
+        <tbody>
+          <tr v-for="(v, k) in conclusions" :key="k">
+            <td>{{ k }}</td><td>{{ v.text }}</td><td class="muted">{{ v.basis }}</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div style="display:grid; grid-template-columns: 1fr 1fr; gap:14px">
+      <div class="card">
+        <h3>任务时间线（events + steps）</h3>
+        <StatusSteps :steps="timelineSteps" />
+      </div>
+      <div>
+        <div class="card" style="margin-bottom:14px">
+          <h3>子任务留痕（subtasks）</h3>
+          <div class="task-item" v-for="s in subtasks" :key="s.subtask_id">
+            <span><span class="status-dot" :class="s.status === 'SUCCEEDED' ? 'done' : s.status === 'RUNNING' ? 'running' : 'fail'" style="display:inline-block"></span>
+              {{ s.agent_name }} v{{ s.agent_version }}</span>
+            <span class="muted">{{ s.status }} · 重试 {{ s.retry_count }} · {{ (s.start_at || '').slice(11, 19) }}</span>
+          </div>
+          <div class="empty" v-if="!subtasks.length">暂无子任务</div>
+        </div>
+        <div class="card" v-if="evidence?.length">
+          <h3>证据与引用（evidence / citations）</h3>
+          <div class="task-item" v-for="(ev, i) in evidence" :key="i">
+            <span>{{ ev.title || ev.image_key || ev.kind }}</span>
+            <span class="muted">{{ ev.basis || ev.source || '' }}</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 人工复核提交（有权限时） -->
+    <div class="card" style="margin-top:14px">
+      <h3>人工复核 / 处置</h3>
+      <div class="toolbar">
+        <select v-model="review.action" style="width: 180px">
+          <option value="AGREE_AI">采信 AI 结论</option>
+          <option value="OVERTURN">改判 AI 结论</option>
+          <option value="ASK_EXPERT">提交关务专家</option>
+        </select>
+        <input v-model="review.reason" placeholder="改判原因（必填改判时）" style="flex:1" />
+        <button class="btn primary" @click="submit" :disabled="submitting">提交</button>
+        <button class="btn" @click="replay" :disabled="submitting" title="POST /tasks/{id}/replay">断点重跑</button>
+      </div>
+      <div class="muted" style="font-size:12px">写接口自动携带 Idempotency-Key（后端幂等裁判）</div>
+      <div class="error-box" v-if="msg && msg.startsWith('E')">{{ msg }}</div>
+      <div class="tag ok" v-else-if="msg">{{ msg }}</div>
+    </div>
+  </div>
+</template>
+<script setup>
+import { ref, reactive, computed, onMounted } from 'vue'
+import { useRoute } from 'vue-router'
+import { endpoints } from '../api/endpoints'
+import StatusSteps from '../components/StatusSteps.vue'
+
+const route = useRoute()
+const taskId = route.params.taskId
+const t = ref(null), timeline = ref([]), subtasks = ref([]), evidence = ref([]), error = ref('')
+const submitting = ref(false), msg = ref('')
+const review = reactive({ action: 'AGREE_AI', reason: '' })
+
+const conclusions = computed(() => {
+  const v = t.value?.versions_json || {}
+  const pick = (k, b) => (v[k] ? { text: v[k], basis: (v[b] || []).join('；') } : null)
+  return Object.fromEntries(Object.entries({
+    'A1 申报': pick('declaration_conclusion'), 'A2 审图': pick('xray_conclusion'),
+    'A3 电商': pick('ecom_conclusion'), 'A4 查验': pick('verify_conclusion'),
+    'A5 工单': pick('workorder_conclusion'), '网关': { text: v.gateway_branch, basis: (v.basis || []).join('；') },
+  }).filter(([, x]) => x && x.text))
+})
+const timelineSteps = computed(() => (timeline.value || []).map(e => ({
+  title: `${e.event_type || ''} ${e.actor || ''}`,
+  desc: `${e.reason || e.detail || ''} · ${(e.ts || '').slice(0, 19)}`,
+  status: /PASS|DONE|OK/.test(e.reason || '') ? 'done' : /FAIL|ERROR/.test(e.reason || '') ? 'fail' : 'done',
+  tag: e.event_type,
+})))
+
+onMounted(async () => {
+  try {
+    t.value = await endpoints.task(taskId)
+    timeline.value = await endpoints.taskTimeline(taskId).catch(() => [])
+    evidence.value = await endpoints.taskEvidence(taskId).catch(() => [])
+  } catch (e) { error.value = `${e.code || ''} ${e.message}` }
+  // 子任务：A2 与 A4 各拉一次（后端按 agent 维度返回）
+  for (const a of ['A1', 'A2', 'A3', 'A4']) {
+    const s = await endpoints.taskSubtasks(taskId, a).catch(() => null)
+    if (s) subtasks.value.push(s)
+  }
+})
+async function submit() {
+  submitting.value = true
+  try { await endpoints.humanReview(taskId, { action: review.action, reason: review.reason || undefined }); msg.value = 'OK 已提交，人工复核结论已生效（以人工为准）' }
+  catch (e) { msg.value = `E ${e.code || ''} ${e.message}` }
+  finally { submitting.value = false }
+}
+async function replay() {
+  submitting.value = true
+  try { await endpoints.postReplay(taskId, {}); msg.value = 'OK 已触发断点重跑（Checkpoint：已有产物不重算）' }
+  catch (e) { msg.value = `E ${e.code || ''} ${e.message}` }
+  finally { submitting.value = false }
+}
+</script>

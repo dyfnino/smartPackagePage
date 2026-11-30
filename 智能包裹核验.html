@@ -1,0 +1,495 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>查验 Agent 监控台 - 红绿灯与精简 Tab 版</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    background-color: #050505;
+    background-image: radial-gradient(circle at 50% 0%, #101822 0%, #050505 60%);
+    color: #e0e0e0;
+    font-family: -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    min-height: 100vh;
+    padding: 20px 20px 60px;
+    overflow-x: hidden;
+  }
+
+  /* ===== 顶部导航与居中 Tab ===== */
+  .top-nav {
+    display: flex; flex-direction: column; align-items: center;
+    max-width: 1400px; margin: 0 auto 30px;
+  }
+  .search-box {
+    background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.1);
+    border-radius: 20px; padding: 8px 16px; color: #666; font-size: 14px;
+    display: flex; align-items: center; width: 250px; gap: 8px; margin-bottom: 20px;
+  }
+  
+  /* 精简后的居中的 Tabs */
+  .tabs {
+    display: flex; flex-wrap: wrap; justify-content: center; gap: 6px;
+    background: rgba(20,20,20,0.8); border: 1px solid rgba(255,255,255,0.1);
+    border-radius: 30px; padding: 4px;
+  }
+  .tab-btn {
+    background: transparent; border: none; color: #888;
+    padding: 8px 20px; border-radius: 20px; cursor: pointer;
+    font-size: 13px; transition: all 0.3s;
+  }
+  .tab-btn:hover { color: #ccc; background: rgba(255,255,255,0.05); }
+  .tab-btn.active {
+    background: rgba(255,255,255,0.1); color: #fff; font-weight: 600;
+    box-shadow: inset 0 0 10px rgba(255,255,255,0.05);
+  }
+
+  /* 视图容器 */
+  .view-container { max-width: 1400px; margin: 0 auto; position: relative; }
+  .view-panel { display: none; animation: fadeIn 0.4s ease-out; }
+  .view-panel.active { display: block; }
+  @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+
+  /* ===== 拓扑视图（总览） ===== */
+  .dashboard {
+    position: relative; display: flex; flex-direction: column; align-items: center;
+    padding-top: 10px;
+  }
+
+  /* 海关查验节点 */
+  .custom-node {
+    background: rgba(30,30,30,0.9); border: 1px solid rgba(255,255,255,0.2);
+    border-radius: 8px; padding: 12px 30px; text-align: center;
+    position: relative; z-index: 10; margin-bottom: 40px;
+    box-shadow: 0 0 20px rgba(255,255,255,0.05);
+  }
+  .custom-title { font-size: 16px; font-weight: bold; color: #fff; margin-bottom: 4px; display: flex; align-items: center; justify-content: center; gap: 8px;}
+  .custom-desc { font-size: 12px; color: #888; }
+
+  /* CEO 节点 */
+  .ceo-node {
+    background: radial-gradient(circle at 50% 0%, rgba(255,255,255,0.1), #0a0a0a);
+    border: 1px solid rgba(255,255,255,0.3);
+    box-shadow: 0 0 30px rgba(255,255,255,0.05), inset 0 0 20px rgba(255,255,255,0.02);
+    border-radius: 12px; padding: 16px 40px; text-align: center;
+    position: relative; z-index: 10; margin-bottom: 40px;
+  }
+  .ceo-title { display: flex; align-items: center; justify-content: center; gap: 10px; font-size: 18px; font-weight: 600; color: #fff; margin-bottom: 6px; }
+  .ceo-icon { width: 24px; height: 24px; border-radius: 50%; background: rgba(255,255,255,0.1); border: 1px solid #fff; display: inline-block; }
+  .ceo-desc { font-size: 12px; color: #aaa; }
+
+  /* 子 Agent 横向排列 */
+  .agents-row {
+    display: flex; gap: 20px; justify-content: center;
+    width: 100%; position: relative; z-index: 10;
+  }
+  
+  .agent-col {
+    display: flex; flex-direction: column; align-items: center;
+    width: 200px; position: relative; cursor: pointer;
+  }
+
+  .agent-card {
+    width: 100%; background: rgba(20,20,20,0.8);
+    border: 1px solid rgba(255,255,255,0.15); border-radius: 10px;
+    padding: 14px; position: relative; backdrop-filter: blur(10px);
+    transition: all 0.3s;
+  }
+  .agent-col:hover .agent-card {
+    border-color: rgba(255,255,255,0.4);
+    box-shadow: 0 0 20px rgba(255,255,255,0.1);
+    transform: translateY(-2px);
+  }
+  
+  /* ===== 红绿灯设计 ===== */
+  .traffic-light {
+    position: absolute; top: 12px; right: 12px;
+    background: #111; border: 1px solid #333; border-radius: 10px;
+    padding: 3px 6px; display: flex; gap: 4px; align-items: center;
+    box-shadow: inset 0 2px 5px rgba(0,0,0,0.8);
+  }
+  .light {
+    width: 8px; height: 8px; border-radius: 50%; background: #222;
+  }
+  .light.red.on { background: #ff3b30; box-shadow: 0 0 8px #ff3b30; }
+  .light.yellow.on { background: #ffcc00; box-shadow: 0 0 8px #ffcc00; }
+  .light.green.on { background: #34c759; box-shadow: 0 0 8px #34c759; }
+
+  .agent-card .card-header { display: flex; align-items: center; gap: 8px; font-size: 14px; color: #ccc; margin-bottom: 12px; padding-right: 45px; }
+  .agent-card .card-icon { width: 16px; height: 16px; border-radius: 4px; background: #444; }
+  .agent-card .card-value { font-size: 20px; font-weight: bold; color: #fff; margin-bottom: 4px; }
+  .agent-card .card-value span { font-size: 12px; color: #888; font-weight: normal; margin-left: 6px; }
+  .agent-card .card-meta { font-size: 11px; color: #555; display: flex; justify-content: space-between; }
+
+  .sub-tasks { width: 90%; margin-top: 15px; display: flex; flex-direction: column; gap: 8px; position: relative; }
+  .sub-tasks::before {
+    content: ""; position: absolute; top: -15px; left: 50%;
+    width: 1px; height: 15px; background: rgba(255,255,255,0.2);
+  }
+  .task-item {
+    background: rgba(15,15,15,0.9); border: 1px solid rgba(255,255,255,0.05);
+    border-radius: 6px; padding: 8px 12px; font-size: 12px;
+    display: flex; justify-content: space-between; align-items: center;
+  }
+  .task-item .task-name { color: #aaa; display: flex; align-items: center; gap: 6px; }
+  .status-dot { width: 6px; height: 6px; border-radius: 50%; }
+  .status-dot.running { background: #fff; box-shadow: 0 0 5px #fff; }
+  .status-dot.done { background: #888; }
+  .status-dot.warn { background: #ccc; }
+
+  /* ===== SVG 动态连线 ===== */
+  .connections-svg {
+    position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+    pointer-events: none; z-index: 1;
+  }
+  .svg-line-base { fill: none; stroke: rgba(255,255,255,0.15); stroke-width: 1.5; }
+  .svg-line-flow {
+    fill: none; stroke: #ffffff; stroke-width: 2;
+    stroke-dasharray: 15 85; animation: dataFlow 2.5s linear infinite;
+    filter: drop-shadow(0 0 3px rgba(255,255,255,0.8));
+  }
+  .reverse-flow { animation: dataFlowReverse 2.5s linear infinite; }
+  @keyframes dataFlow { from { stroke-dashoffset: 100; } to { stroke-dashoffset: 0; } }
+  @keyframes dataFlowReverse { from { stroke-dashoffset: 0; } to { stroke-dashoffset: 100; } }
+
+  .center-anchor-top { position: absolute; top: -1px; left: 50%; transform: translateX(-50%); width: 2px; height: 2px; }
+  .center-anchor-bottom { position: absolute; bottom: -1px; left: 50%; transform: translateX(-50%); width: 2px; height: 2px; }
+
+  /* ===== 子 Agent 详情视图 ===== */
+  .agent-detail-view {
+    background: rgba(15,15,15,0.8); border: 1px solid #222;
+    border-radius: 12px; padding: 30px; max-width: 800px; margin: 0 auto;
+  }
+  .detail-header { border-bottom: 1px solid #333; padding-bottom: 20px; margin-bottom: 20px; }
+  .detail-header h2 { font-size: 24px; color: #fff; margin-bottom: 8px; }
+  .detail-header p { color: #888; font-size: 14px; }
+  .step-list { display: flex; flex-direction: column; gap: 16px; }
+  .step { display: flex; gap: 20px; background: #111; padding: 16px; border: 1px solid #1e1e1e; border-radius: 8px; }
+  .step-marker { width: 12px; height: 12px; border-radius: 50%; background: #333; margin-top: 4px; }
+  .step-marker.done { background: #888; }
+  .step-marker.running { background: #fff; box-shadow: 0 0 8px #fff; }
+  .step-content h4 { font-size: 15px; color: #ddd; margin-bottom: 6px; }
+  .step-content p { font-size: 13px; color: #777; }
+</style>
+</head>
+<body>
+
+<!-- 顶部居中 Tab -->
+<div class="top-nav">
+  <div class="search-box">
+    <span>🔍</span> 搜索感兴趣的内容
+  </div>
+  <div class="tabs" id="main-tabs">
+    <button class="tab-btn active" data-target="view-topology">总览</button>
+    <button class="tab-btn" data-target="view-agent-detail" data-agent="agent-inspect">审图 Agent</button>
+    <button class="tab-btn" data-target="view-agent-detail" data-agent="agent-ecom">信息提取 Agent</button>
+    <button class="tab-btn" data-target="view-agent-detail" data-agent="agent-verify">综合查验 Agent</button>
+    <button class="tab-btn" data-target="view-agent-detail" data-agent="agent-daily">日报 Agent</button>
+    <button class="tab-btn" data-target="view-agent-detail" data-agent="agent-kb">知识库 Agent</button>
+  </div>
+</div>
+
+<div class="view-container">
+  
+  <!-- 视图一：拓扑 -->
+  <div id="view-topology" class="view-panel active">
+    <div class="dashboard" id="dashboard">
+      
+      <!-- 海关查验 -->
+      <div class="custom-node">
+        <div class="custom-title">✈️ 海关查验主管</div>
+        <div class="custom-desc">业务监控 · 异常复核 · 下发指令</div>
+        <div class="center-anchor-bottom" id="anchor-custom-bottom"></div>
+      </div>
+
+      <!-- CEO -->
+      <div class="ceo-node">
+        <div class="center-anchor-top" id="anchor-ceo-top"></div>
+        <div class="ceo-title"><div class="ceo-icon"></div> CEO Agent</div>
+        <div class="ceo-desc">每小时巡检 · 自动派发与汇总</div>
+        <div class="center-anchor-bottom" id="anchor-ceo-bottom"></div>
+      </div>
+
+      <svg class="connections-svg" id="svg-lines"></svg>
+
+      <!-- 子 Agents -->
+      <div class="agents-row" id="agents-row">
+        
+        <!-- 审图 -->
+        <div class="agent-col" data-id="agent-inspect">
+          <div class="agent-card">
+            <div class="center-anchor-top"></div>
+            <div class="traffic-light">
+              <div class="light red"></div><div class="light yellow on"></div><div class="light green"></div>
+            </div>
+            <div class="card-header"><div class="card-icon"></div> 审图 Agent</div>
+            <div class="card-value">96.4% <span>准确率</span></div>
+            <div class="card-meta"><span>上次 08:16</span><span>计算中</span></div>
+          </div>
+          <div class="sub-tasks">
+            <div class="task-item"><div class="task-name"><div class="status-dot done"></div>人工审图辅助</div><div class="task-val">12 件</div></div>
+            <div class="task-item"><div class="task-name"><div class="status-dot running"></div>AI 自动识别</div><div class="task-val">116 件</div></div>
+          </div>
+        </div>
+
+        <!-- 电商提取 -->
+        <div class="agent-col" data-id="agent-ecom">
+          <div class="agent-card">
+            <div class="center-anchor-top"></div>
+            <div class="traffic-light">
+              <div class="light red on"></div><div class="light yellow"></div><div class="light green"></div>
+            </div>
+            <div class="card-header"><div class="card-icon"></div> 电商提取</div>
+            <div class="card-value">45 <span>URL/分</span></div>
+            <div class="card-meta"><span>上次 07:00</span><span>反爬拦截</span></div>
+          </div>
+          <div class="sub-tasks">
+            <div class="task-item"><div class="task-name"><div class="status-dot warn"></div>反爬重试中</div><div class="task-val">2 页</div></div>
+            <div class="task-item"><div class="task-name"><div class="status-dot done"></div>多模态解析</div><div class="task-val">43 页</div></div>
+          </div>
+        </div>
+
+        <!-- 综合查验 -->
+        <div class="agent-col" data-id="agent-verify">
+          <div class="agent-card">
+            <div class="center-anchor-top"></div>
+            <div class="traffic-light">
+              <div class="light red"></div><div class="light yellow on"></div><div class="light green"></div>
+            </div>
+            <div class="card-header"><div class="card-icon"></div> 综合查验</div>
+            <div class="card-value">2/2 <span>核验中</span></div>
+            <div class="card-meta"><span>08:20</span><span>比对中</span></div>
+          </div>
+          <div class="sub-tasks">
+            <div class="task-item"><div class="task-name"><div class="status-dot running"></div>单货比对</div><div class="task-val">1/1</div></div>
+            <div class="task-item"><div class="task-name"><div class="status-dot running"></div>风险评级</div><div class="task-val">等KB</div></div>
+          </div>
+        </div>
+
+        <!-- 日报 -->
+        <div class="agent-col" data-id="agent-daily">
+          <div class="agent-card">
+            <div class="center-anchor-top"></div>
+            <div class="traffic-light">
+              <div class="light red"></div><div class="light yellow"></div><div class="light green on"></div>
+            </div>
+            <div class="card-header"><div class="card-icon"></div> 日报 Agent</div>
+            <div class="card-value">156 <span>今日</span></div>
+            <div class="card-meta"><span>上次 22:30</span><span>已上报</span></div>
+          </div>
+          <div class="sub-tasks">
+            <div class="task-item"><div class="task-name"><div class="status-dot done"></div>合格件数</div><div class="task-val">142</div></div>
+            <div class="task-item"><div class="task-name"><div class="status-dot done"></div>异常件数</div><div class="task-val">14</div></div>
+          </div>
+        </div>
+        
+        <!-- 知识库 -->
+        <div class="agent-col" data-id="agent-kb">
+          <div class="agent-card">
+            <div class="center-anchor-top"></div>
+            <div class="traffic-light">
+              <div class="light red"></div><div class="light yellow"></div><div class="light green on"></div>
+            </div>
+            <div class="card-header"><div class="card-icon"></div> 知识库 Agent</div>
+            <div class="card-value">12k <span>条目</span></div>
+            <div class="card-meta"><span>上次 08:00</span><span>RAGWiki</span></div>
+          </div>
+          <div class="sub-tasks">
+            <div class="task-item"><div class="task-name"><div class="status-dot done"></div>HS-CODE 匹配</div><div class="task-val">正常</div></div>
+            <div class="task-item"><div class="task-name"><div class="status-dot done"></div>黑白名单校验</div><div class="task-val">正常</div></div>
+          </div>
+        </div>
+
+      </div>
+    </div>
+  </div>
+
+  <!-- 视图二：详情 -->
+  <div id="view-agent-detail" class="view-panel">
+    <div class="agent-detail-view" id="agent-detail-content"></div>
+  </div>
+
+</div>
+
+<script>
+  // ================= 视图切换与渲染逻辑 =================
+  const tabBtns = document.querySelectorAll('.tab-btn');
+  const viewPanels = document.querySelectorAll('.view-panel');
+  const agentDetailContent = document.getElementById('agent-detail-content');
+  
+  // 补全知识库等所有 Agent 的数据
+  const agentData = {
+    'agent-inspect': {
+      title: '审图 Agent', desc: '对 X 光原始图像进行人工或 AI 审图',
+      steps: [
+        { title: '接收 X 光原始图像', status: 'done', desc: '图像 IMG-0087-01 已从图像存储读取' },
+        { title: 'Phase1 人工审图后台', status: 'done', desc: '人工标注完成，标记 2 处可疑区域' },
+        { title: 'Phase2 AI 审图', status: 'running', desc: 'AI 模型推理中，当前置信度 0.87' }
+      ]
+    },
+    'agent-ecom': {
+      title: '电商信息核对与提取 Agent', desc: '解析京东/阿里商品页，提取结构化申报关键信息',
+      steps: [
+        { title: '接收商品 URL 列表', status: 'done', desc: '共 5 个 URL，来源京东/阿里' },
+        { title: '网页解析提取', status: 'warn', desc: '3 个页面成功，2 个页面返回 403，正在重试 2/3' },
+        { title: '多模态 RAG 结构化', status: 'idle', desc: '等待全部页面解析完成' }
+      ]
+    },
+    'agent-verify': {
+      title: '综合查验 Agent', desc: '融合 X 光结论、申报数据、电商信息做交叉核验',
+      steps: [
+        { title: '汇聚多源输入', status: 'running', desc: '已收到商品申报信息，等待审图结论与电商信息' },
+        { title: '调用报关知识库', status: 'done', desc: 'HS-CODE 匹配 3 条，黑白名单命中 0 条' },
+        { title: '多维度交叉核验', status: 'idle', desc: '等待输入齐备' }
+      ]
+    },
+    'agent-daily': {
+      title: '日报 Agent', desc: '汇总当日合格与异常货物数量及明细并上报 CEO',
+      steps: [
+        { title: '读取合格/不合格记录文件', status: 'done', desc: 'qualified_items 142 条，abnormal_items 14 条' },
+        { title: '统计异常与合格明细', status: 'done', desc: '按风险等级与商品类别分组完成' },
+        { title: '上报 CEO 并推送管理员', status: 'done', desc: '日报已推送至 3 名管理员' }
+      ]
+    },
+    'agent-kb': {
+      title: '知识库 Agent', desc: '基于 RAGWiki 检索商品知识、HS-CODE、黑白名单',
+      steps: [
+        { title: '接收综合查验检索请求', status: 'done', desc: '请求来源：综合查验 Agent' },
+        { title: 'RAGWiki 商品知识检索', status: 'done', desc: '返回商品知识条目 2 条' },
+        { title: 'HS-CODE 编码匹配', status: 'done', desc: '匹配编码 3 条，置信度 0.91' }
+      ]
+    }
+  };
+
+  // 渲染详情页
+  function renderAgentDetail(id) {
+    const data = agentData[id];
+    if (!data) return;
+
+    let stepsHtml = '';
+    data.steps.forEach(step => {
+      const markerClass = step.status === 'done' ? 'done' : (step.status === 'running' ? 'running' : '');
+      stepsHtml += `
+        <div class="step">
+          <div class="step-marker ${markerClass}"></div>
+          <div class="step-content">
+            <h4>${step.title}</h4>
+            <p>${step.desc}</p>
+          </div>
+        </div>
+      `;
+    });
+
+    agentDetailContent.innerHTML = `
+      <div class="detail-header">
+        <h2>${data.title}</h2>
+        <p>${data.desc}</p>
+      </div>
+      <div class="step-list">${stepsHtml}</div>
+    `;
+  }
+
+  // Tab 点击切换逻辑
+  tabBtns.forEach(btn => {
+    btn.addEventListener('click', () => {
+      tabBtns.forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      
+      const targetId = btn.dataset.target;
+      const agentId = btn.dataset.agent;
+
+      viewPanels.forEach(p => p.classList.remove('active'));
+      document.getElementById(targetId).classList.add('active');
+
+      if (targetId === 'view-topology') {
+        // 切回总览时，必须重绘连线
+        setTimeout(drawAllConnections, 50); 
+      } else if (targetId === 'view-agent-detail' && agentId) {
+        // 渲染对应的详情内容
+        renderAgentDetail(agentId);
+      }
+    });
+  });
+
+  // ================= 连线绘制 =================
+  function drawBezier(svg, startEl, endEl, options = {}) {
+    if (!startEl || !endEl) return;
+    
+    const dashboard = document.getElementById('dashboard');
+    const dashRect = dashboard.getBoundingClientRect();
+    
+    const startRect = startEl.getBoundingClientRect();
+    const endRect = endEl.getBoundingClientRect();
+    
+    const startX = startRect.left - dashRect.left + startRect.width / 2;
+    const startY = startRect.top - dashRect.top + startRect.height / 2;
+    
+    const endX = endRect.left - dashRect.left + endRect.width / 2;
+    const endY = endRect.top - dashRect.top + endRect.height / 2;
+
+    const controlY = startY + (endY - startY) * 0.5;
+    const d = `M ${startX} ${startY} C ${startX} ${controlY}, ${endX} ${controlY}, ${endX} ${endY}`;
+
+    const basePath = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    basePath.setAttribute('d', d);
+    basePath.setAttribute('class', 'svg-line-base');
+    svg.appendChild(basePath);
+
+    const flowPath = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    flowPath.setAttribute('d', d);
+    flowPath.setAttribute('class', 'svg-line-flow');
+    svg.appendChild(flowPath);
+
+    if (options.bidirectional) {
+      const reversePath = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+      reversePath.setAttribute('d', d);
+      reversePath.setAttribute('class', 'svg-line-flow reverse-flow');
+      reversePath.style.strokeWidth = '1.5';
+      reversePath.style.animationDuration = '3s'; 
+      svg.appendChild(reversePath);
+    }
+  }
+
+  function drawAllConnections() {
+    const svg = document.getElementById('svg-lines');
+    svg.innerHTML = ''; 
+    
+    // 海关 -> CEO
+    const customBottom = document.getElementById('anchor-custom-bottom');
+    const ceoTop = document.getElementById('anchor-ceo-top');
+    drawBezier(svg, customBottom, ceoTop, { bidirectional: true });
+
+    // CEO -> 子 Agent
+    const ceoBottom = document.getElementById('anchor-ceo-bottom');
+    const agentAnchors = document.querySelectorAll('.agent-card .center-anchor-top');
+    agentAnchors.forEach(anchor => {
+      drawBezier(svg, ceoBottom, anchor);
+    });
+  }
+
+  // 初次加载
+  window.addEventListener('load', () => {
+    drawAllConnections();
+    
+    // 点击总览卡片也可跳转详情
+    document.querySelectorAll('.agent-col').forEach(col => {
+      col.addEventListener('click', () => {
+        const id = col.dataset.id;
+        if(agentData[id]) {
+           // 触发顶部对应的 Tab 点击
+           const targetBtn = document.querySelector(`.tab-btn[data-agent="${id}"]`);
+           if(targetBtn) targetBtn.click();
+        }
+      });
+    });
+  });
+
+  window.addEventListener('resize', () => {
+    if (document.getElementById('view-topology').classList.contains('active')) {
+      drawAllConnections();
+    }
+  });
+</script>
+
+</body>
+</html>
