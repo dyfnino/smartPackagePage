@@ -40,7 +40,7 @@
       </div>
       <div class="agents-row">
         <div class="agent-col" v-for="a in agents" :key="a.key">
-          <AgentCard :agent="a.key" :title="a.label" :detail="agentDetail(a.key)" :task="agentTask(a.key)" />
+          <AgentCard :agent="a.key" :title="a.label" :info="agentInfo(a.key)" :task="agentTask(a.key)" />
         </div>
       </div>
     </div>
@@ -117,7 +117,9 @@ const agents = [
   { key: 'A4', label: '综合查验' }, { key: 'A5', label: '人工工单' },
   { key: 'A6', label: '知识库' }, { key: 'A7', label: '日报出报' },
 ]
-const agentDetail = key => ov.value?.agents?.[key] || ov.value?.agent_lights?.[key] || {}
+// 各 Agent 详情（含下部指标 card / 红绿灯 / 心跳），来自 GET /api/v1/agents/{agent}
+const agentInfos = ref({})
+const agentInfo = key => agentInfos.value?.[key] || {}
 // 各 Agent 最新子任务（悬浮框展示当前任务与执行步骤）
 const agentTasks = ref({})
 const agentTask = key => agentTasks.value?.[key] || {}
@@ -150,8 +152,9 @@ async function load() {
     ov.value = await endpoints.overview()
     patrol.value = await endpoints.patrolLatest().catch(() => null)
     kbh.value = await endpoints.kbHealth().catch(() => null)
-    // 各 Agent 最新子任务（recent_tasks 最新一条），失败/超时不阻塞总览
+    // 各 Agent 详情（含下部指标 card）+ 最新子任务，失败/超时不阻塞总览
     const details = await Promise.all(agents.map(a => endpoints.agentDetail(a.key).catch(() => null)))
+    agentInfos.value = Object.fromEntries(agents.map((a, i) => [a.key, details[i] || {}]))
     agentTasks.value = Object.fromEntries(agents.map((a, i) => [a.key, details[i]?.recent_tasks?.[0] || {}]))
     await nextTick(); drawLines()
   } catch (e) { error.value = `${e.code || ''} ${e.message}` }
