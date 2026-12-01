@@ -25,7 +25,7 @@
       <div class="agent-table-row">
         <button v-for="a in agents" :key="a.key" class="btn agent-table-btn"
                 @click="$router.push(`/agents/${a.key}`)">
-          <b>{{ a.key }}</b> {{ a.label }} · Table
+          {{ a.label }}
         </button>
       </div>
 
