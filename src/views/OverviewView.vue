@@ -1,7 +1,12 @@
 <template>
   <div class="view">
-    <div class="page-title">总览大屏</div>
-    <div class="page-sub">数据来源 GET /api/v1/overview · 每 15s 自动刷新 · 海关查验主管 → CEO 编排 → 各子 Agent</div>
+    <div class="ov-head">
+      <div>
+        <div class="page-title">总览大屏</div>
+        <div class="page-sub">数据来源 GET /api/v1/overview · 每 15s 自动刷新 · 海关查验主管 → CEO 编排 → 各子 Agent</div>
+      </div>
+      <button class="btn primary demo-btn" @click="openDemo">演示</button>
+    </div>
     <div class="error-box" v-if="error">{{ error }}</div>
 
     <!-- KPI 行 -->
@@ -63,10 +68,45 @@
         </div>
       </div>
     </div>
+
+    <!-- 演示弹窗：POST /api/v1/ingest/demo → 后端直接调 IngestService.submit（entry=manual 人工粘贴）触发全链 -->
+    <div class="modal-mask" v-if="demo.show" @click.self="closeDemo">
+      <div class="card demo-modal">
+        <h3>演示 · 推送图像链接 <span class="muted" style="font-size:12px">POST /api/v1/ingest/demo → IngestService.submit</span></h3>
+        <div class="muted" style="font-size:12.5px; margin-bottom:10px">
+          参数按 PRD 4.2 JSON 格式预填（可编辑）：<b>items[].image.url</b> 必填（留空后端补样例图），barcode 留空自动生成。
+          提交由后端直接调 submit 方法（ING-01 人工粘贴入口，entry=manual），触发 INGEST → CEO → A1/A2/A4 → 网关 全链流程。
+        </div>
+        <textarea class="demo-json" v-model="demo.json" rows="15" spellcheck="false"></textarea>
+        <div class="error-box" v-if="demo.error">{{ demo.error }}</div>
+        <div v-if="demo.result" class="demo-result">
+          <div style="margin-bottom:6px">
+            <span class="tag ok">accepted {{ demo.result.accepted }}</span>
+            <span class="tag fail" v-if="demo.result.rejected">rejected {{ demo.result.rejected }}</span>
+          </div>
+          <div class="task-item" v-for="(r, i) in demo.result.results || []" :key="i">
+            <span>{{ r.barcode || '（条码待绑定）' }}
+              <span class="tag" :class="okResults.includes(r.result) ? 'ok' : 'fail'">{{ r.result }}</span>
+              <span class="muted">{{ r.status }}</span>
+            </span>
+            <span>
+              <span v-if="r.message" class="muted" style="margin-right:8px">{{ r.message }}</span>
+              <RouterLink v-if="r.task_id" :to="`/tasks/${r.task_id}`" class="task-val">任务 {{ r.task_id }}</RouterLink>
+            </span>
+          </div>
+        </div>
+        <div class="demo-footer">
+          <button class="btn" @click="closeDemo">关闭</button>
+          <button class="btn primary" :disabled="demo.busy" @click="submitDemo">
+            {{ demo.busy ? '提交中…' : '提交触发流程' }}
+          </button>
+        </div>
+      </div>
+    </div>
   </div>
 </template>
 <script setup>
-import { ref, computed, onMounted, onUnmounted, nextTick } from 'vue'
+import { ref, reactive, computed, onMounted, onUnmounted, nextTick } from 'vue'
 import { endpoints } from '../api/endpoints'
 import AgentCard from '../components/AgentCard.vue'
 import TrafficLight from '../components/TrafficLight.vue'
@@ -141,4 +181,62 @@ function drawLines() {
 }
 onMounted(() => { load(); timer = setInterval(load, 15000); window.addEventListener('resize', drawLines) })
 onUnmounted(() => { clearInterval(timer); window.removeEventListener('resize', drawLines) })
+
+// ---- 演示按钮：按 JSON 格式写入 POST /api/v1/ingest 参数并提交，触发接入→核验全链 -----------
+const okResults = ['SUCCESS', 'RESCAN', 'DEDUP', 'ACCEPTED']
+const demo = reactive({ show: false, json: '', busy: false, error: '', result: null })
+// 后端不可用 / 非 dev 环境时的兜底参数（image.url 留空则后端自动补样例图）
+const DEMO_FALLBACK = {
+  source_tag: 'prod', entry: 'manual',
+  items: [{ image: { url: '' }, barcode: '', parcel_id: 'CN001',
+           scan_time: new Date().toISOString(), station: 'STATION-A', priority: 'NORMAL' }],
+}
+async function openDemo() {
+  demo.show = true; demo.error = ''; demo.result = null
+  try { demo.json = JSON.stringify(await endpoints.ingestDemoParams(), null, 2) }   // 后端生成可跑通的参数
+  catch { demo.json = JSON.stringify(DEMO_FALLBACK, null, 2) }
+}
+function closeDemo() { demo.show = false }
+async function submitDemo() {
+  demo.busy = true; demo.error = ''; demo.result = null
+  try {
+    // 提交走 POST /api/v1/ingest/demo：后端补全参数后直接调 IngestService.submit（entry=manual）
+    demo.result = await endpoints.ingestDemo(JSON.parse(demo.json))
+    await patchAsyncTasks()                                 // 异步受理（DOWNLOADING）时回填 task_id
+    load()                                                   // 提交后立即刷新 KPI / Agent 卡片
+  } catch (e) {
+    demo.error = e instanceof SyntaxError ? `JSON 格式错误：${e.message}` : `${e.code || ''} ${e.message}`
+  } finally { demo.busy = false }
+}
+// 异步模式受理即返回 ACCEPTED / DOWNLOADING（无 task_id）：下载建任务通常 < 1s，按条码短轮询任务中心回填链接
+async function patchAsyncTasks() {
+  const pending = (demo.result?.results || []).filter(r => !r.task_id)
+  if (!pending.length) return
+  for (let i = 0; i < 4 && pending.some(r => !r.task_id); i++) {
+    await new Promise(s => setTimeout(s, 900))
+    for (const r of pending.filter(x => !x.task_id)) {
+      try {
+        const { items } = await endpoints.tasks({ barcode: r.barcode, source_tag: 'all' })
+        const hit = items.find(t => t.barcode === r.barcode)
+        if (hit) { r.task_id = hit.task_id; r.status = hit.status }
+      } catch { return }
+    }
+  }
+}
 </script>
+
+<style scoped>
+.ov-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 14px; }
+.demo-btn { flex: none; font-weight: 600; }
+.modal-mask {
+  position: fixed; inset: 0; background: rgba(0, 0, 0, .66); z-index: 50;
+  display: flex; align-items: center; justify-content: center; padding: 24px;
+}
+.demo-modal { width: 660px; max-width: 100%; max-height: 90vh; overflow: auto; }
+.demo-json {
+  width: 100%; font-family: Consolas, 'Courier New', monospace; font-size: 12.5px;
+  line-height: 1.55; resize: vertical; white-space: pre;
+}
+.demo-result { margin-top: 12px; border-top: 1px solid var(--border); padding-top: 10px; display: grid; gap: 6px; }
+.demo-footer { display: flex; justify-content: flex-end; gap: 10px; margin-top: 14px; }
+</style>

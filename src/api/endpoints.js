@@ -28,6 +28,11 @@ export const endpoints = {
   runTask: (id, body) => api.post(`/api/v1/tasks/${id}/run`, body, { idem: true }),
   globalSearch: q => api.get('/api/v1/search', { q }),
 
+  // ---- 图像接入（ingest.py） ---------------------------------------------------------------
+  ingestSubmit: body => api.post('/api/v1/ingest', body, { idem: true }),
+  ingestDemoParams: () => api.get('/api/v1/ingest/demo-params'),
+  ingestDemo: body => api.post('/api/v1/ingest/demo', body, { idem: true }),
+
   // ---- 人工复核（review.py） -----------------------------------------------------------
   xrayFindings: params => api.page('/api/v1/xray-findings', params),
   xrayFinding: id => api.get(`/api/v1/xray-findings/${id}`),
