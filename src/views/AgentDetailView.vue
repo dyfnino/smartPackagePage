@@ -6,17 +6,21 @@
 
     <div class="kpi-row" v-if="d">
       <div class="card"><div class="muted" style="font-size:12px">红绿灯</div>
-        <div style="margin-top:8px"><TrafficLight :light="d.light || 'OK'" /></div>
-        <div class="meta"><span>{{ d.state_reason || '正常' }}</span><span v-if="d.paused">· 已暂停</span></div>
+        <div style="margin-top:8px"><TrafficLight :light="d.light?.light || 'OK'" :title="d.light?.state_reason || ''" /></div>
+        <div class="meta"><span>{{ d.light?.state_reason || d.light?.state || '正常' }}</span><span v-if="d.paused">· 已暂停</span></div>
       </div>
-      <div class="card"><div class="muted" style="font-size:12px">成功率（滑动窗口）</div>
-        <div class="metric">{{ d.success_rate != null ? (d.success_rate * 100).toFixed(1) + '%' : '—' }}</div></div>
+      <div class="card"><div class="muted" style="font-size:12px">成功率（滑动窗口 24h）</div>
+        <div class="metric">{{ succRate != null ? (succRate * 100).toFixed(1) + '%' : '—' }}</div>
+        <div class="meta"><span>子任务 {{ subTotal }} 条终态样本</span></div></div>
       <div class="card"><div class="muted" style="font-size:12px">准确率（A2/A4）</div>
-        <div class="metric">{{ d.accuracy != null ? (d.accuracy * 100).toFixed(1) + '%' : '—' }}</div></div>
+        <div class="metric">{{ accNum != null ? (accNum * 100).toFixed(1) + '%' : '—' }}</div>
+        <div class="meta"><span v-if="accObj">样本 {{ accObj.samples }} 条 · 窗口 {{ accObj.window_s }}s</span></div></div>
       <div class="card"><div class="muted" style="font-size:12px">队列深度</div>
-        <div class="metric">{{ d.queue_depth ?? '—' }}</div></div>
+        <div class="metric">{{ d.queue_depth ?? '—' }}</div>
+        <div class="meta"><span>心跳口径 · 30s 刷新</span></div></div>
       <div class="card"><div class="muted" style="font-size:12px">版本</div>
-        <div class="metric" style="font-size:16px; margin-top:10px">{{ d.agent_version || '—' }} <small>{{ d.prompt_version || '' }}</small></div></div>
+        <div class="metric" style="font-size:16px; margin-top:10px">{{ d.agent_version || '—' }} <small>{{ d.prompt_version || '' }}</small></div>
+        <div class="meta"><span v-if="d.prompt_version">提示词 {{ d.prompt_version }}</span></div></div>
     </div>
 
     <!-- 执行流程：按流水线步骤展示执行到哪一步（参考原型 steps 的 done/running/idle 标记） -->
@@ -84,6 +88,12 @@ const d = ref(null), metrics = ref([]), error = ref('')
 const recentTasks = computed(() => d.value?.recent_tasks || [])
 const curTask = computed(() => recentTasks.value[0] || null)
 const pipeline = computed(() => agentPipeline(agent.value))
+// accuracy 可能是对象（A2/A4：{accuracy, samples, window_s}）或标量，取数值口径
+const accObj = computed(() => { const a = d.value?.accuracy; return a && typeof a === 'object' ? a : null })
+const accNum = computed(() => { const a = d.value?.accuracy; return a && typeof a === 'object' ? a.accuracy : (a ?? null) })
+// 成功率样本数（24h 窗口内终态子任务）：用 recent_tasks + success_rate 接口值展示
+const succRate = computed(() => d.value?.success_rate ?? null)
+const subTotal = computed(() => (recentTasks.value || []).filter(s => ['DONE', 'DONE_DEGRADED', 'FAILED', 'ESCALATED'].includes(s.status)).length)
 const stepCls = st => ({ RUNNING: 'running', DONE: 'done' }[st] || '')
 const stepNote = s => {
   const bits = [s.status, (s.start_at || '').slice(0, 19).replace('T', ' ')]
