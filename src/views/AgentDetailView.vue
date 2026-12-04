@@ -12,7 +12,7 @@
       <div class="card"><div class="muted" style="font-size:12px">成功率（滑动窗口 24h）</div>
         <div class="metric">{{ succRate != null ? (succRate * 100).toFixed(1) + '%' : '—' }}</div>
         <div class="meta"><span>子任务 {{ subTotal }} 条终态样本</span></div></div>
-      <div class="card"><div class="muted" style="font-size:12px">准确率（A2/A4）</div>
+      <div class="card"><div class="muted" style="font-size:12px">准确率</div>
         <div class="metric">{{ accNum != null ? (accNum * 100).toFixed(1) + '%' : '—' }}</div>
         <div class="meta"><span v-if="accObj">样本 {{ accObj.samples }} 条 · 窗口 {{ accObj.window_s }}s</span></div></div>
       <div class="card"><div class="muted" style="font-size:12px">队列深度</div>
