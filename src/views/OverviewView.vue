@@ -69,20 +69,26 @@
       </div>
     </div>
 
-    <!-- 演示弹窗：POST /api/v1/ingest/demo → 后端直接调 IngestService.submit（entry=manual 人工粘贴）触发全链 -->
+    <!-- 演示弹窗：只输入包裹号 → POST /api/v1/ingest/demo-package（操作文档 §11.5/§11.6）触发全链 -->
     <div class="modal-mask" v-if="demo.show" @click.self="closeDemo">
       <div class="card demo-modal">
-        <h3>演示 · 推送图像链接 <span class="muted" style="font-size:12px">POST /api/v1/ingest/demo → IngestService.submit</span></h3>
+        <h3>演示 · 按包裹号提交 <span class="muted" style="font-size:12px">POST /api/v1/ingest/demo-package → IngestService.submit</span></h3>
         <div class="muted" style="font-size:12.5px; margin-bottom:10px">
-          参数按 PRD 4.2 JSON 格式预填（可编辑）：<b>items[].image.url</b> 必填（留空后端补样例图），barcode 留空自动生成。
-          提交由后端直接调 submit 方法（ING-01 人工粘贴入口，entry=manual），触发 INGEST → CEO → A1/A2/A4 → 网关 全链流程。
+          只需输入包裹号：后端按 CXIIMS 对外接口拉取申报原文（§11.5）+ X 光原图（§11.6），
+          写入申报表后直接调 submit（entry=manual 人工粘贴），触发 INGEST → CEO → A1/A2/A4 → 网关 全链流程。
         </div>
-        <textarea class="demo-json" v-model="demo.json" rows="15" spellcheck="false"></textarea>
+        <input class="demo-input" v-model="demo.pkgNo" placeholder="包裹号，如 CN260122120000000000001013785"
+               @keyup.enter="submitDemo" />
         <div class="error-box" v-if="demo.error">{{ demo.error }}</div>
         <div v-if="demo.result" class="demo-result">
           <div style="margin-bottom:6px">
             <span class="tag ok">accepted {{ demo.result.accepted }}</span>
             <span class="tag fail" v-if="demo.result.rejected">rejected {{ demo.result.rejected }}</span>
+          </div>
+          <div v-if="demo.result.package" class="muted" style="font-size:12.5px">
+            包裹 {{ demo.result.package.parcel_id }} · {{ demo.result.package.goods_lines }} 行商品
+            （{{ demo.result.package.goods_summary }}） · 发件 {{ demo.result.package.sender }} ·
+            图像 {{ Math.round((demo.result.image?.size || 0) / 1024) }}KB
           </div>
           <div class="task-item" v-for="(r, i) in demo.result.results || []" :key="i">
             <span>{{ r.barcode || '（条码待绑定）' }}
@@ -185,30 +191,24 @@ function drawLines() {
 onMounted(() => { load(); timer = setInterval(load, 15000); window.addEventListener('resize', drawLines) })
 onUnmounted(() => { clearInterval(timer); window.removeEventListener('resize', drawLines) })
 
-// ---- 演示按钮：按 JSON 格式写入 POST /api/v1/ingest 参数并提交，触发接入→核验全链 -----------
+// ---- 演示按钮：只输入包裹号，后端拉申报+X光原图后直调 submit，触发接入→核验全链 ----------------
 const okResults = ['SUCCESS', 'RESCAN', 'DEDUP', 'ACCEPTED']
-const demo = reactive({ show: false, json: '', busy: false, error: '', result: null })
-// 后端不可用 / 非 dev 环境时的兜底参数（image.url 留空则后端自动补样例图）
-const DEMO_FALLBACK = {
-  source_tag: 'prod', entry: 'manual',
-  items: [{ image: { url: '' }, barcode: '', parcel_id: 'CN001',
-           scan_time: new Date().toISOString(), station: 'STATION-A', priority: 'NORMAL' }],
-}
+const demo = reactive({ show: false, pkgNo: '', busy: false, error: '', result: null })
 async function openDemo() {
   demo.show = true; demo.error = ''; demo.result = null
-  try { demo.json = JSON.stringify(await endpoints.ingestDemoParams(), null, 2) }   // 后端生成可跑通的参数
-  catch { demo.json = JSON.stringify(DEMO_FALLBACK, null, 2) }
+  demo.pkgNo = 'CN260122120000000000001013785'        // 操作文档 §11.5 示例包裹号，可改
 }
 function closeDemo() { demo.show = false }
 async function submitDemo() {
   demo.busy = true; demo.error = ''; demo.result = null
   try {
-    // 提交走 POST /api/v1/ingest/demo：后端补全参数后直接调 IngestService.submit（entry=manual）
-    demo.result = await endpoints.ingestDemo(JSON.parse(demo.json))
+    if (!demo.pkgNo.trim()) throw new Error('请输入包裹号')
+    // 提交走 POST /api/v1/ingest/demo-package：后端取申报（§11.5）+ X 光原图（§11.6）后直接调 submit
+    demo.result = await endpoints.ingestDemoPackage(demo.pkgNo.trim())
     await patchAsyncTasks()                                 // 异步受理（DOWNLOADING）时回填 task_id
     load()                                                   // 提交后立即刷新 KPI / Agent 卡片
   } catch (e) {
-    demo.error = e instanceof SyntaxError ? `JSON 格式错误：${e.message}` : `${e.code || ''} ${e.message}`
+    demo.error = `${e.code || ''} ${e.message}`
   } finally { demo.busy = false }
 }
 // 异步模式受理即返回 ACCEPTED / DOWNLOADING（无 task_id）：下载建任务通常 < 1s，按条码短轮询任务中心回填链接
@@ -236,10 +236,12 @@ async function patchAsyncTasks() {
   display: flex; align-items: center; justify-content: center; padding: 24px;
 }
 .demo-modal { width: 660px; max-width: 100%; max-height: 90vh; overflow: auto; }
-.demo-json {
-  width: 100%; font-family: Consolas, 'Courier New', monospace; font-size: 12.5px;
-  line-height: 1.55; resize: vertical; white-space: pre;
+.demo-input {
+  width: 100%; font-family: Consolas, 'Courier New', monospace; font-size: 13.5px;
+  padding: 9px 11px; border: 1px solid var(--border); border-radius: 6px; background: transparent;
+  color: var(--text); outline: none;
 }
+.demo-input:focus { border-color: var(--accent, #4da3ff); }
 .demo-result { margin-top: 12px; border-top: 1px solid var(--border); padding-top: 10px; display: grid; gap: 6px; }
 .demo-footer { display: flex; justify-content: flex-end; gap: 10px; margin-top: 14px; }
 </style>

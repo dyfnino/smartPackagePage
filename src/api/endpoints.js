@@ -32,6 +32,8 @@ export const endpoints = {
   ingestSubmit: body => api.post('/api/v1/ingest', body, { idem: true }),
   ingestDemoParams: () => api.get('/api/v1/ingest/demo-params'),
   ingestDemo: body => api.post('/api/v1/ingest/demo', body, { idem: true }),
+  // 演示弹窗「按包裹号」：只传 packageNo，后端按操作文档 §11.5/§11.6 拉申报+X光原图后直调 submit
+  ingestDemoPackage: packageNo => api.post('/api/v1/ingest/demo-package', { packageNo }, { idem: true }),
 
   // ---- 人工复核（review.py） -----------------------------------------------------------
   xrayFindings: params => api.page('/api/v1/xray-findings', params),
