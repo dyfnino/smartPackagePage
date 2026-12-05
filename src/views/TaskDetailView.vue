@@ -8,7 +8,7 @@
       <div class="card"><div class="muted" style="font-size:12px">状态</div><div class="metric" style="font-size:20px">{{ t.status }}</div></div>
       <div class="card"><div class="muted" style="font-size:12px">结论</div><div class="metric" style="font-size:20px">{{ t.decision || '—' }}</div></div>
       <div class="card"><div class="muted" style="font-size:12px">条码</div><div class="metric" style="font-size:20px">{{ t.barcode || '—' }}</div></div>
-      <div class="card"><div class="muted" style="font-size:12px">包裹号</div><div class="metric" style="font-size:20px">{{ t.parcel_id || '—' }}</div></div>
+      <div class="card"><div class="muted" style="font-size:12px">包裹号</div><div class="metric" style="font-size:20px">{{ t.versions_json?.parcel_id || '—' }}</div></div>
       <div class="card"><div class="muted" style="font-size:12px">风险等级</div><div class="metric" style="font-size:20px">{{ t.risk_level || '—' }}</div></div>
     </div>
 
@@ -77,6 +77,7 @@ import StatusSteps from '../components/StatusSteps.vue'
 const route = useRoute()
 const taskId = route.params.taskId
 const t = ref(null), timeline = ref([]), subtasks = ref([]), evidence = ref([]), error = ref('')
+const xray = ref(null), workOrder = ref(null)
 const submitting = ref(false), msg = ref('')
 const review = reactive({ action: 'AGREE_AI', reason: '' })
 
@@ -84,12 +85,14 @@ const conclusions = computed(() => {
   const v = t.value?.versions_json || {}
   const pick = (k, b) => (v[k] ? { text: v[k], basis: (v[b] || []).join('；') } : null)
   return Object.fromEntries(Object.entries({
-    'A1 申报': pick('declaration_conclusion'), 'A2 审图': pick('xray_conclusion'),
+    'A1 申报': pick('declaration_conclusion'),
+    'A2 审图': xray.value ? { text: `${xray.value.label || xray.value.ai_category}（${xray.value.status}）`, basis: `置信度 ${xray.value.ai_confidence ?? '—'} · ${xray.value.review_action || '未复核'}` } : pick('xray_conclusion'),
     'A3 电商': pick('ecom_conclusion'), 'A4 查验': pick('verify_conclusion'),
-    'A5 工单': pick('workorder_conclusion'), '网关': { text: v.gateway_branch, basis: (v.basis || []).join('；') },
+    'A5 工单': workOrder.value ? { text: `工单 ${workOrder.value.work_order_id}（${workOrder.value.status}）`, basis: `AI 建议 ${workOrder.value.ai_decision} · ${workOrder.value.ai_risk_level}` } : pick('workorder_conclusion'),
+    '网关': { text: v.gateway_branch, basis: (v.basis || []).join('；') },
   }).filter(([, x]) => x && x.text))
 })
-const timelineSteps = computed(() => (timeline.value || []).map(e => ({
+const timelineSteps = computed(() => (Array.isArray(timeline.value) ? timeline.value : []).map(e => ({
   title: `${e.event_type || ''} ${e.actor || ''}`,
   desc: `${e.reason || e.detail || ''} · ${(e.ts || '').slice(0, 19)}`,
   status: /PASS|DONE|OK/.test(e.reason || '') ? 'done' : /FAIL|ERROR/.test(e.reason || '') ? 'fail' : 'done',
@@ -98,19 +101,34 @@ const timelineSteps = computed(() => (timeline.value || []).map(e => ({
 
 onMounted(async () => {
   try {
-    t.value = await endpoints.task(taskId)
-    timeline.value = await endpoints.taskTimeline(taskId).catch(() => [])
-    evidence.value = await endpoints.taskEvidence(taskId).catch(() => [])
+    // detail 接口返回 {task, xray, verify, work_order, ...} 包装结构
+    const d = await endpoints.task(taskId)
+    t.value = d?.task || d
+    xray.value = d?.xray || null
+    workOrder.value = d?.work_order || null
+    timeline.value = (await endpoints.taskTimeline(taskId).catch(() => ({})))?.items || []
+    evidence.value = (await endpoints.taskEvidence(taskId).catch(() => ({})))?.items || []
   } catch (e) { error.value = `${e.code || ''} ${e.message}` }
-  // 子任务：A2 与 A4 各拉一次（后端按 agent 维度返回）
+  // 子任务：按 agent 维度返回 {subtask, steps}
   for (const a of ['A1', 'A2', 'A3', 'A4']) {
     const s = await endpoints.taskSubtasks(taskId, a).catch(() => null)
-    if (s) subtasks.value.push(s)
+    if (s?.subtask) subtasks.value.push(s.subtask)
   }
 })
 async function submit() {
+  const opinionMap = { AGREE_AI: '人工采信 AI 结论', OVERTURN: '人工改判 AI 结论', ASK_EXPERT: '提交关务专家处置' }
+  if (review.action === 'OVERTURN' && !(review.reason || '').trim()) { msg.value = 'E 改判时必须填写改判原因'; return }
   submitting.value = true
-  try { await endpoints.humanReview(taskId, { action: review.action, reason: review.reason || undefined }); msg.value = 'OK 已提交，人工复核结论已生效（以人工为准）' }
+  try {
+    const out = await endpoints.humanReview(taskId, {
+      action: review.action,
+      opinion: (review.reason || '').trim() || opinionMap[review.action] || '人工介入',
+    })
+    // 已进⑤的任务：接口只记录介入事件并返回工单，终裁需走工单决策接口
+    const wo = out?.work_order
+    msg.value = wo ? `OK 已记录介入意见；任务已生成工单 ${wo.work_order_id}（AI 建议 ${wo.ai_decision}），终裁请到「人工复核」页提交`
+      : 'OK 已提交，人工复核结论已生效（以人工为准）'
+  }
   catch (e) { msg.value = `E ${e.code || ''} ${e.message}` }
   finally { submitting.value = false }
 }

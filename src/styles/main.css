@@ -80,6 +80,7 @@ table { width: 100%; border-collapse: collapse; font-size: 13px; }
 th, td { padding: 9px 12px; text-align: left; border-bottom: 1px solid var(--border); }
 th { color: var(--muted); font-weight: 600; font-size: 12px; }
 tr:hover td { background: var(--panel-2); }
+tr.row-active td { background: rgba(59,130,246,.18); border-bottom-color: var(--accent); }
 input, select, textarea { background: #111; border: 1px solid var(--border); color: var(--text); border-radius: 8px; padding: 8px 12px; font-size: 13px; outline: none; }
 input:focus, select:focus, textarea:focus { border-color: var(--accent); }
 .btn { padding: 8px 16px; border-radius: 8px; border: 1px solid var(--border); background: var(--panel-2); color: var(--text); cursor: pointer; font-size: 13px; }

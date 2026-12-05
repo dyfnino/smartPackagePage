@@ -4,7 +4,8 @@
     <table v-if="rows.length">
       <thead><tr><th v-for="c in columns" :key="c.key" :style="c.width ? `width:${c.width}` : ''">{{ c.label }}</th></tr></thead>
       <tbody>
-        <tr v-for="(r, i) in rows" :key="i" @click="$emit('row-click', r)" :style="onRowClick ? 'cursor:pointer' : ''">
+        <tr v-for="(r, i) in rows" :key="i" @click="$emit('row-click', r)"
+          :style="onRowClick ? 'cursor:pointer' : ''" :class="{ 'row-active': highlight && r === highlight }">
           <td v-for="c in columns" :key="c.key">
             <span v-if="c.render" v-html="c.render(r)"></span>
             <template v-else>{{ r[c.key] ?? '—' }}</template>
@@ -23,7 +24,7 @@
 import { ref } from 'vue'
 const props = defineProps({
   title: String, columns: Array, fetcher: Function, empty: { type: String, default: '暂无数据' },
-  onRowClick: Boolean,
+  onRowClick: Boolean, highlight: { type: Object, default: null },
 })
 defineEmits(['row-click'])
 const rows = ref([]), cursor = ref(null), loading = ref(false)

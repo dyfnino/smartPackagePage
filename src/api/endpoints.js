@@ -37,6 +37,7 @@ export const endpoints = {
   xrayFindings: params => api.page('/api/v1/xray-findings', params),
   xrayFinding: id => api.get(`/api/v1/xray-findings/${id}`),
   submitReview: (id, body) => api.post(`/api/v1/xray-findings/${id}/review`, body, { idem: true }),
+  workOrders: params => api.page('/api/v1/work-orders', params),
   workOrder: parcel => api.get(`/api/v1/work-orders/${parcel}`),
   workOrderDecision: (parcel, body) => api.post(`/api/v1/work-orders/${parcel}/decision`, body, { idem: true }),
   workOrderRevision: (parcel, body) => api.post(`/api/v1/work-orders/${parcel}/revision`, body, { idem: true }),
