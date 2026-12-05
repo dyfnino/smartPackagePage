@@ -3,7 +3,7 @@
     <div class="page-title">人工复核</div>
     <div class="page-sub">② 审图复核窗口内的人工改判（以人工为准）· 数据来源 GET /api/v1/xray-findings + /work-orders</div>
     <div class="toolbar">
-      <select v-model="status" style="width: 160px">
+      <select v-model="status" style="width: 160px" @change="reload">
         <option value="">全部</option><option value="WAIT_HUMAN">待复核</option><option value="DELIVERED">已交付</option>
       </select>
       <button class="btn primary" @click="reload">刷新</button>
@@ -19,7 +19,7 @@
     <div class="card" style="margin-top:14px" v-if="selected">
       <h3>复核提交 · {{ selected.task_id }}</h3>
       <div class="muted" style="margin-bottom:10px">
-        AI 结论：{{ selected.label }}（置信度 {{ selected.ai_confidence ?? '—' }}）· 状态 {{ selected.status }}
+        AI 结论：{{ selected.label }}（置信度 {{ selected.ai_confidence ?? '—' }}）· 状态 {{ STATUS_CN[selected.status] || selected.status }}
       </div>
       <div class="toolbar">
         <select v-model="form.review_action" style="width: 170px">
@@ -37,6 +37,8 @@ import { ref, reactive } from 'vue'
 import { endpoints } from '../api/endpoints'
 import CursorTable from '../components/CursorTable.vue'
 
+const STATUS_CN = { WAIT_HUMAN: '待复核', DELIVERED: '已交付' }
+
 const status = ref(''), table = ref(null), selected = ref(null), error = ref('')
 const busy = ref(false), msg = ref('')
 const form = reactive({ review_action: '无嫌疑', overturn_reason: '' })
@@ -44,7 +46,7 @@ const form = reactive({ review_action: '无嫌疑', overturn_reason: '' })
 function onSelect(row) {
   if (row.status !== 'WAIT_HUMAN') {           // 已交付 / 超时交付的不再处于复核窗口（XRAY_NOT_IN_REVIEW）
     selected.value = null
-    msg.value = `E 该审图结论状态为 ${row.status}，已不在复核窗口，无需提交`
+    msg.value = `E 该审图结论状态为 ${STATUS_CN[row.status] || row.status}，已不在复核窗口，无需提交`
     return
   }
   selected.value = row
@@ -59,7 +61,7 @@ const cols = [
   { key: 'task_id', label: '任务号', width: '170px' }, { key: 'label', label: 'AI 结论' },
   { key: 'confidence', label: '置信度', render: r => r.ai_confidence ?? '—' },
   { key: 'review_deadline', label: '复核截止', render: r => (r.review_deadline || '—').slice(0, 19) },
-  { key: 'status', label: '状态', render: r => `<span class="tag ${r.status === 'WAIT_HUMAN' ? 'warn' : 'ok'}">${r.status}</span>` },
+  { key: 'status', label: '状态', render: r => `<span class="tag ${r.status === 'WAIT_HUMAN' ? 'warn' : 'ok'}">${STATUS_CN[r.status] || r.status}</span>` },
   { key: 'op', label: '操作', render: r => r.status === 'WAIT_HUMAN' ? '<span class="tag warn">点击行复核</span>' : '<span class="muted">已复核</span>' },
 ]
 const woCols = [

@@ -60,15 +60,19 @@
     </div>
 
     <div style="display:grid; grid-template-columns: 1fr 1fr; gap:14px">
-      <CursorTable title="队列在途（/queue）" :fetcher="fetchQueue" :columns="queueCols" />
-      <CursorTable title="近期失败（/failures）" :fetcher="fetchFailures" :columns="failCols" />
+      <CursorTable title="队列在途（当前 RUNNING 子任务）" :fetcher="fetchQueue" :columns="queueCols" />
+      <CursorTable title="近期失败（子任务 FAILED / ESCALATED 留痕）" :fetcher="fetchFailures" :columns="failCols" />
     </div>
     <div class="card" style="margin-top:14px">
-      <h3>处理耗时分布（/metrics）</h3>
-      <div class="task-item" v-for="m in metrics" :key="m.name">
-        <span>{{ m.name }}</span><span class="muted">p50={{ m.p50 }}s · p95={{ m.p95 }}s · 次数 {{ m.count }}</span>
+      <h3>处理耗时分布（近 7 天终态子任务）</h3>
+      <div class="kpi-row" v-if="latency && latency.samples" style="margin-top:8px">
+        <div class="card"><div class="muted" style="font-size:12px">样本数</div><div class="metric">{{ latency.samples }}</div></div>
+        <div class="card"><div class="muted" style="font-size:12px">P50</div><div class="metric">{{ (latency.p50_ms / 1000).toFixed(2) }}s</div></div>
+        <div class="card"><div class="muted" style="font-size:12px">P90</div><div class="metric">{{ (latency.p90_ms / 1000).toFixed(2) }}s</div></div>
+        <div class="card"><div class="muted" style="font-size:12px">P99</div><div class="metric">{{ (latency.p99_ms / 1000).toFixed(2) }}s</div></div>
+        <div class="card"><div class="muted" style="font-size:12px">均值 / 最长</div><div class="metric" style="font-size:16px">{{ (latency.avg_ms / 1000).toFixed(2) }}s / {{ (latency.max_ms / 1000).toFixed(2) }}s</div></div>
       </div>
-      <div class="empty" v-if="!metrics.length">暂无指标</div>
+      <div class="empty" v-else>暂无终态子任务样本</div>
     </div>
   </div>
 </template>
@@ -84,7 +88,8 @@ const route = useRoute()
 const agent = computed(() => (route.params.agent || 'A2').toUpperCase())
 const LABELS = { A1: '申报核对 Agent', A2: '审图 Agent', A3: '电商提取 Agent', A4: '综合查验 Agent', A5: '人工工单 Agent', A6: '知识库 Agent', A7: '日报 Agent', INGEST: '图像接入', CEO: 'CEO 编排' }
 const label = computed(() => LABELS[agent.value] || agent.value)
-const d = ref(null), metrics = ref([]), error = ref('')
+const d = ref(null), error = ref('')
+const latency = computed(() => d.value?.latency || null)
 const recentTasks = computed(() => d.value?.recent_tasks || [])
 const curTask = computed(() => recentTasks.value[0] || null)
 const pipeline = computed(() => agentPipeline(agent.value))
@@ -103,8 +108,14 @@ const stepNote = s => {
   return bits.filter(Boolean).join(' · ')
 }
 
-const fetchQueue = cursor => endpoints.agentQueue(agent.value)
-const fetchFailures = cursor => endpoints.agentFailures(agent.value)
+const fetchQueue = async () => {
+  const data = await endpoints.agentQueue(agent.value)
+  return { items: data?.items || [] }
+}
+const fetchFailures = async () => {
+  const data = await endpoints.agentFailures(agent.value)
+  return { items: data?.items || [] }
+}
 const queueCols = [
   { key: 'task_id', label: '任务号' }, { key: 'status', label: '状态', render: r => r.status || '—' },
   { key: 'entered_at', label: '进入时间', render: r => (r.entered_at || r.ts || '—').slice(0, 19) },
@@ -112,12 +123,12 @@ const queueCols = [
 const failCols = [
   { key: 'task_id', label: '任务号' }, { key: 'reason_code', label: '失败码' },
   { key: 'ts', label: '时间', render: r => (r.ts || '—').slice(0, 19) },
+  { key: 'reason', label: '原因', render: r => (r.reason || '—') },
 ]
 
 onMounted(async () => {
   try {
     d.value = await endpoints.agentDetail(agent.value)
-    metrics.value = (await endpoints.metrics().catch(() => []))[agent.value] || []
   } catch (e) { error.value = `${e.code || ''} ${e.message}` }
 })
 </script>
