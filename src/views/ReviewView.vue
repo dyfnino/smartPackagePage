@@ -36,6 +36,7 @@
 import { ref, reactive } from 'vue'
 import { endpoints } from '../api/endpoints'
 import CursorTable from '../components/CursorTable.vue'
+import { fmtTime } from '../utils/time'
 
 const status = ref(''), table = ref(null), selected = ref(null), error = ref('')
 const busy = ref(false), msg = ref('')
@@ -58,7 +59,7 @@ const fetchWorkOrders = cursor => endpoints.workOrders({ status: 'OPEN', cursor 
 const cols = [
   { key: 'task_id', label: '任务号', width: '170px' }, { key: 'label', label: 'AI 结论' },
   { key: 'confidence', label: '置信度', render: r => r.ai_confidence ?? '—' },
-  { key: 'review_deadline', label: '复核截止', render: r => (r.review_deadline || '—').slice(0, 19) },
+  { key: 'review_deadline', label: '复核截止', render: r => fmtTime(r.review_deadline) },
   { key: 'status', label: '状态', render: r => `<span class="tag ${r.status === 'WAIT_HUMAN' ? 'warn' : 'ok'}">${r.status}</span>` },
   { key: 'op', label: '操作', render: r => r.status === 'WAIT_HUMAN' ? '<span class="tag warn">点击行复核</span>' : '<span class="muted">已复核</span>' },
 ]
@@ -68,7 +69,7 @@ const woCols = [
   { key: 'status', label: '状态', render: r => `<span class="tag ${r.status === 'OPEN' ? 'warn' : 'ok'}">${r.status}</span>` },
   { key: 'ai_decision', label: 'AI 建议', render: r => `${r.ai_decision || '—'} · ${r.ai_risk_level || ''}` },
   { key: 'final_decision', label: '终裁', render: r => r.final_decision || '待终裁' },
-  { key: 'created_at', label: '创建时间', render: r => (r.created_at || '').slice(0, 19) },
+  { key: 'created_at', label: '创建时间', render: r => fmtTime(r.created_at) },
 ]
 function reload() { error.value = ''; table.value?.reload() }
 async function submit() {

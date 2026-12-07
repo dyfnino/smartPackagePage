@@ -73,6 +73,7 @@ import { ref, reactive, computed, onMounted } from 'vue'
 import { useRoute } from 'vue-router'
 import { endpoints } from '../api/endpoints'
 import StatusSteps from '../components/StatusSteps.vue'
+import { fmtTime } from '../utils/time'
 
 const route = useRoute()
 const taskId = route.params.taskId
@@ -94,7 +95,7 @@ const conclusions = computed(() => {
 })
 const timelineSteps = computed(() => (Array.isArray(timeline.value) ? timeline.value : []).map(e => ({
   title: `${e.event_type || ''} ${e.actor || ''}`,
-  desc: `${e.reason || e.detail || ''} · ${(e.ts || '').slice(0, 19)}`,
+  desc: `${e.reason || e.detail || ''} · ${fmtTime(e.ts)}`,
   status: /PASS|DONE|OK/.test(e.reason || '') ? 'done' : /FAIL|ERROR/.test(e.reason || '') ? 'fail' : 'done',
   tag: e.event_type,
 })))

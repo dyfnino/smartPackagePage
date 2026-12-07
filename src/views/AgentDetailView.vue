@@ -79,6 +79,7 @@ import { endpoints } from '../api/endpoints'
 import TrafficLight from '../components/TrafficLight.vue'
 import CursorTable from '../components/CursorTable.vue'
 import { agentPipeline, stepMarker } from '../constants/pipeline'
+import { fmtTime } from '../utils/time'
 
 const route = useRoute()
 const agent = computed(() => (route.params.agent || 'A2').toUpperCase())
@@ -96,7 +97,7 @@ const succRate = computed(() => d.value?.success_rate ?? null)
 const subTotal = computed(() => (recentTasks.value || []).filter(s => ['DONE', 'DONE_DEGRADED', 'FAILED', 'ESCALATED'].includes(s.status)).length)
 const stepCls = st => ({ RUNNING: 'running', DONE: 'done' }[st] || '')
 const stepNote = s => {
-  const bits = [s.status, (s.start_at || '').slice(0, 19).replace('T', ' ')]
+  const bits = [s.status, fmtTime(s.start_at)]
   if (s.retry_count) bits.push(`重试×${s.retry_count}`)
   if (s.escalate_reason) bits.push(String(s.escalate_reason))
   if (s.failure_reason_code) bits.push(`失败码 ${s.failure_reason_code}`)
@@ -107,11 +108,11 @@ const fetchQueue = cursor => endpoints.agentQueue(agent.value)
 const fetchFailures = cursor => endpoints.agentFailures(agent.value)
 const queueCols = [
   { key: 'task_id', label: '任务号' }, { key: 'status', label: '状态', render: r => r.status || '—' },
-  { key: 'entered_at', label: '进入时间', render: r => (r.entered_at || r.ts || '—').slice(0, 19) },
+  { key: 'entered_at', label: '进入时间', render: r => fmtTime(r.entered_at || r.ts) },
 ]
 const failCols = [
   { key: 'task_id', label: '任务号' }, { key: 'reason_code', label: '失败码' },
-  { key: 'ts', label: '时间', render: r => (r.ts || '—').slice(0, 19) },
+  { key: 'ts', label: '时间', render: r => fmtTime(r.ts) },
 ]
 
 onMounted(async () => {

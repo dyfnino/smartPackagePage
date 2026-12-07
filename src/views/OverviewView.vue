@@ -196,7 +196,7 @@ const okResults = ['SUCCESS', 'RESCAN', 'DEDUP', 'ACCEPTED']
 const demo = reactive({ show: false, pkgNo: '', busy: false, error: '', result: null })
 async function openDemo() {
   demo.show = true; demo.error = ''; demo.result = null
-  demo.pkgNo = 'CN260122120000000000001013785'        // 操作文档 §11.5 示例包裹号，可改
+  demo.pkgNo = 'CN2601221200010000000010244832'        // 操作文档 §11.5 示例包裹号，可改
 }
 function closeDemo() { demo.show = false }
 async function submitDemo() {

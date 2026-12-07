@@ -28,6 +28,7 @@
 import { ref, computed, onMounted } from 'vue'
 import { endpoints } from '../api/endpoints'
 import CursorTable from '../components/CursorTable.vue'
+import { fmtTime } from '../utils/time'
 
 const s = ref(null), error = ref(''), period = ref('daily'), day = ref(new Date().toISOString().slice(0, 10))
 const exportUrl = computed(() => endpoints.exportReport(period.value, day.value, 'csv'))
@@ -42,13 +43,13 @@ const fetchInspections = cursor => endpoints.inspections({ cursor })
 const insCols = [
   { key: 'task_id', label: '任务号' }, { key: 'barcode', label: '条码' },
   { key: 'decision', label: '结论' }, { key: 'risk_level', label: '风险' },
-  { key: 'ts', label: '时间', render: r => (r.ts || r.created_at || '—').slice(0, 19) },
+  { key: 'ts', label: '时间', render: r => fmtTime(r.ts || r.created_at) },
 ]
 const fetchLedger = cursor => endpoints.riskLedger({ cursor })
 const ledgerCols = [
   { key: 'task_id', label: '任务号' }, { key: 'anchor', label: '外锚（OBS WORM）' },
   { key: 'sha256', label: '内容哈希', render: r => (r.sha256 || '—').slice(0, 18) + '…' },
-  { key: 'ts', label: '时间', render: r => (r.ts || '—').slice(0, 19) },
+  { key: 'ts', label: '时间', render: r => fmtTime(r.ts) },
 ]
 onMounted(async () => { try { s.value = await endpoints.stats({ day: day.value }) } catch (e) { error.value = `${e.code || ''} ${e.message}` } })
 </script>

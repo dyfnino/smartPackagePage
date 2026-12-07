@@ -27,6 +27,7 @@
 import { ref, reactive } from 'vue'
 import { endpoints } from '../api/endpoints'
 import CursorTable from '../components/CursorTable.vue'
+import { fmtTime } from '../utils/time'
 
 // 与后端 TaskStatus 枚举一致（domain/enums.py）；「转人工」即 REVIEW（终裁未出，decision 为空）
 const statuses = [
@@ -47,7 +48,7 @@ const cols = [
   { key: 'status', label: '状态', render: r => tag(r.status) },
   { key: 'decision', label: '结论', render: r => r.decision || '—' },
   { key: 'source_tag', label: '来源', render: r => r.source_tag || '—' },
-  { key: 'created_at', label: '创建时间', render: r => (r.created_at || '').slice(0, 19) },
+  { key: 'created_at', label: '创建时间', render: r => fmtTime(r.created_at) },
 ]
 function tag(s) {
   if (!s) return '—'
