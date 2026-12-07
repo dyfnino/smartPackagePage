@@ -33,17 +33,20 @@ import { fmtTime } from '../utils/time'
 const s = ref(null), error = ref(''), period = ref('daily'), day = ref(new Date().toISOString().slice(0, 10))
 const exportUrl = computed(() => endpoints.exportReport(period.value, day.value, 'csv'))
 const kpis = computed(() => [
-  { label: '今日查验量', value: s.value?.tasks_today ?? '—', unit: '票' },
-  { label: '自动化率', value: s.value?.auto_rate != null ? (s.value.auto_rate * 100).toFixed(1) : '—', unit: '%' },
-  { label: '放行', value: s.value?.passed ?? '—', unit: '票' },
-  { label: '转人工', value: s.value?.to_human ?? '—', unit: '单' },
+  { label: '今日查验量', value: s.value?.parcel_total ?? '—', unit: '票' },
+  { label: '自动化率', value: s.value?.auto_pass_rate != null ? (s.value.auto_pass_rate * 100).toFixed(1) : '—', unit: '%' },
+  { label: '放行', value: s.value?.pass_total ?? '—', unit: '票' },
+  { label: '转人工', value: s.value?.human_reviewed ?? '—', unit: '单' },
   { label: '误报率', value: s.value?.false_positive_rate != null ? (s.value.false_positive_rate * 100).toFixed(1) : '—', unit: '%' },
 ])
 const fetchInspections = cursor => endpoints.inspections({ cursor })
+// inspections 混排两种行：WORK_ORDER（工单终裁）用 parcel_id / final_decision；XRAY_REVIEW（审图复核）用 human_decision
 const insCols = [
-  { key: 'task_id', label: '任务号' }, { key: 'barcode', label: '条码' },
-  { key: 'decision', label: '结论' }, { key: 'risk_level', label: '风险' },
-  { key: 'ts', label: '时间', render: r => fmtTime(r.ts || r.created_at) },
+  { key: 'task_id', label: '任务号' },
+  { key: 'barcode', label: '条码', render: r => r.barcode || r.parcel_id || '—' },
+  { key: 'decision', label: '结论', render: r => r.decision || r.final_decision || r.human_decision || '—' },
+  { key: 'risk_level', label: '风险', render: r => r.risk_level || r.ai_risk_level || '—' },
+  { key: 'ts', label: '时间', render: r => fmtTime(r.ts || r.reviewed_at || r.created_at || '—') },
 ]
 const fetchLedger = cursor => endpoints.riskLedger({ cursor })
 const ledgerCols = [

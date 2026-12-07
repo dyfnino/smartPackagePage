@@ -11,7 +11,7 @@
         <select v-model="devRole">
           <option value="operator">查验操作员</option>
           <option value="supervisor">查验主管</option>
-          <option value="expert">关务专家</option>
+          <option value="customs">关务专家</option>
           <option value="ops">运维</option>
           <option value="management">管理层（仅 KPI）</option>
         </select>
