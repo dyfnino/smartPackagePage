@@ -7,8 +7,8 @@
     <div class="kpi-row" v-if="t">
       <div class="card"><div class="muted" style="font-size:12px">状态</div><div class="metric" style="font-size:20px">{{ t.status }}</div></div>
       <div class="card"><div class="muted" style="font-size:12px">结论</div><div class="metric" style="font-size:20px">{{ t.decision || '—' }}</div></div>
-      <div class="card"><div class="muted" style="font-size:12px">条码</div><div class="metric" style="font-size:20px">{{ t.barcode || '—' }}</div></div>
-      <div class="card"><div class="muted" style="font-size:12px">包裹号</div><div class="metric" style="font-size:20px">{{ t.versions_json?.parcel_id || '—' }}</div></div>
+      <div class="card"><div class="muted" style="font-size:12px">条码</div><div class="metric" style="font-size:14px; word-break: break-all">{{ t.barcode || '—' }}</div></div>
+      <div class="card"><div class="muted" style="font-size:12px">包裹号</div><div class="metric" style="font-size:14px; word-break: break-all">{{ t.versions_json?.parcel_id || '—' }}</div></div>
       <div class="card"><div class="muted" style="font-size:12px">风险等级</div><div class="metric" style="font-size:20px">{{ t.risk_level || '—' }}</div></div>
     </div>
 
