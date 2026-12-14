@@ -6,8 +6,6 @@
   </div>
 </template>
 <script setup>
-// 后端红绿灯口径（monitor.py / patrol）：STALE > ERROR > RETRY/WAIT > BUSY > OK
-// 红=ERROR；黄=WARN/STALE/DEGRADED/RETRY/WAIT/BUSY；绿=OK
 defineProps({
   light: { type: String, default: 'OK' },
   title: { type: String, default: '' },

@@ -1,15 +1,16 @@
 {
-  "name": "smartpkg-front",
+  "name": "smartpkg-stage",
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "智能包裹核验多 Agent 系统 · 监控台前端（前后分离，对接 smartpkg-bff :8080）",
+  "description": "智能包裹核验 · 多智能体编排调度中心（候场 / 演出 / 证据窗）",
   "scripts": {
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview"
   },
   "dependencies": {
+    "gsap": "^3.12.5",
     "vue": "^3.4.0",
     "vue-router": "^4.3.0"
   },
