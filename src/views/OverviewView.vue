@@ -17,11 +17,12 @@
       </div>
     </div>
 
-    <!-- 拓扑图：海关查验主管 → CEO → 子 Agent（连线动态绘制） -->
+    <!-- 拓扑图（左→右业务链）：海关查验主管 → CEO → A1申报核对 → A2审图 → A4综合查验 → A5人工工单；
+         支线（下行）：A4 查知识库(A6)、CEO 巡检出日报(A7)。连线动态绘制 -->
     <div class="topology" v-if="ov">
       <svg class="connections-svg" ref="svg"></svg>
 
-      <!-- 子 Agent Table 按钮行（置于海关查验主管框上方）：点击进入对应 Agent 详情 -->
+      <!-- 子 Agent Table 按钮行（快速导航）：点击进入对应 Agent 详情 -->
       <div class="agent-table-row">
         <button v-for="a in agents" :key="a.key" class="btn agent-table-btn"
                 @click="$router.push(`/agents/${a.key}`)">
@@ -29,17 +30,21 @@
         </button>
       </div>
 
-      <div class="customs-node">
-        <div style="font-weight:700">海关查验主管</div>
-        <div class="ceo-desc">过机触发 · 放行 / 查验指令</div>
-      </div>
-      <div style="height: 22px"></div>
-      <div class="ceo-node">
-        <div class="ceo-title">CEO Agent <TrafficLight :light="ov.ceo_light || ov.watcher_light || 'OK'" /></div>
-        <div class="ceo-desc">编排 · 台账唯一写者 · 每小时巡检</div>
-      </div>
-      <div class="agents-row">
-        <div class="agent-col" v-for="a in agents" :key="a.key">
+      <div class="flow-grid">
+        <div class="customs-node" data-agent="CUSTOMS">
+          <div style="font-weight:700">海关查验主管</div>
+          <div class="ceo-desc">过机触发 · 放行 / 查验指令</div>
+        </div>
+        <div class="ceo-node" data-agent="CEO">
+          <div class="ceo-title">CEO Agent <TrafficLight :light="ov.ceo_light || ov.watcher_light || 'OK'" /></div>
+          <div class="ceo-desc">编排 · 台账唯一写者 · 每小时巡检</div>
+        </div>
+        <div class="agent-col" v-for="a in mainChain" :key="a.key" :data-agent="a.key">
+          <AgentCard :agent="a.key" :title="a.label" :info="agentInfo(a.key)" :task="agentTask(a.key)" />
+        </div>
+        <!-- 第二行支线：A7 在 CEO 下方（第2列）、A6 在 A4 下方（第5列） -->
+        <div class="agent-col" v-for="a in supportAgents" :key="a.key" :data-agent="a.key"
+             :style="{ gridColumn: a.col }">
           <AgentCard :agent="a.key" :title="a.label" :info="agentInfo(a.key)" :task="agentTask(a.key)" />
         </div>
       </div>
@@ -123,6 +128,13 @@ const agents = [
   { key: 'A4', label: '综合查验' }, { key: 'A5', label: '人工工单' },
   { key: 'A6', label: '知识库' }, { key: 'A7', label: '日报出报' },
 ]
+// 左→右主链（PRD 5.1 路由）：①申报核对 → ②审图 → ④综合查验 → ⑤人工工单；
+// 支线：④综合查验查⑥知识库（col 5）、CEO 巡检⑦日报出报（col 2）
+const mainChain = agents.filter(a => ['A1', 'A2', 'A4', 'A5'].includes(a.key))
+const supportAgents = [
+  { ...agents.find(a => a.key === 'A7'), col: '2' },
+  { ...agents.find(a => a.key === 'A6'), col: '5' },
+]
 // 各 Agent 详情（含下部指标 card / 红绿灯 / 心跳），来自 GET /api/v1/agents/{agent}
 const agentInfos = ref({})
 const agentInfo = key => agentInfos.value?.[key] || {}
@@ -165,28 +177,36 @@ async function load() {
     await nextTick(); drawLines()
   } catch (e) { error.value = `${e.code || ''} ${e.message}` }
 }
-// SVG 贝塞尔连线：海关联→CEO→各 Agent 卡片，锚定框顶/底边中点；
-// 每条连接画两层 —— svg-line-base 常显线 + svg-line-flow 白色跑马灯流动线（与原单文件页面一致）
+// SVG 贝塞尔连线（左→右业务链）：主链水平连（右边缘中点→左边缘中点），支线垂直连（底边中点→顶边中点）；
+// 每条连接画两层 —— svg-line-base 常显线 + svg-line-flow 白色跑马灯流动线（样式不变）
 function drawLines() {
   const el = svg.value
   if (!el) return
   el.innerHTML = ''
   const rect = el.closest('.topology').getBoundingClientRect()
-  const bottom = r => ({ x: r.left - rect.left + r.width / 2, y: r.top - rect.top + r.height })
-  const top = r => ({ x: r.left - rect.left + r.width / 2, y: r.top - rect.top })
-  const nodes = el.parentElement.querySelectorAll('.customs-node, .ceo-node, .agent-card')
-  const pts = [...nodes].map(n => n.getBoundingClientRect())
-  const path = (a, b) => {
+  const rel = n => { const r = n.getBoundingClientRect(); return {
+    left: r.left - rect.left, right: r.right - rect.left, top: r.top - rect.top, bottom: r.bottom - rect.top,
+    cx: r.left - rect.left + r.width / 2, cy: r.top - rect.top + r.height / 2 } }
+  const nodes = {}
+  for (const n of el.parentElement.querySelectorAll('[data-agent]')) nodes[n.dataset.agent] = rel(n)
+  const path = (a, b, vertical) => {
     for (const cls of ['svg-line-base', 'svg-line-flow']) {
       const d = document.createElementNS('http://www.w3.org/2000/svg', 'path')
       d.setAttribute('class', cls)
-      d.setAttribute('d', `M${a.x},${a.y} C${a.x},${(a.y + b.y) / 2} ${b.x},${(a.y + b.y) / 2} ${b.x},${b.y}`)
+      // 水平链：控制点横向外推；垂直支线：控制点纵向外推（原贝塞尔样式）
+      const c = vertical
+        ? `M${a.cx},${a.bottom} C${a.cx},${(a.bottom + b.top) / 2} ${b.cx},${(a.bottom + b.top) / 2} ${b.cx},${b.top}`
+        : `M${a.right},${a.cy} C${(a.right + b.left) / 2},${a.cy} ${(a.right + b.left) / 2},${b.cy} ${b.left},${b.cy}`
+      d.setAttribute('d', c)
       el.appendChild(d)
     }
   }
-  const customs = pts[0], ceo = pts[1]
-  if (customs && ceo) path(bottom(customs), top(ceo))
-  pts.slice(2).forEach(p => ceo && path(bottom(ceo), top(p)))
+  // 主链（水平左→右）：海关查验主管 → CEO → A1 → A2 → A4 → A5
+  for (const [a, b] of [['CUSTOMS', 'CEO'], ['CEO', 'A1'], ['A1', 'A2'], ['A2', 'A4'], ['A4', 'A5']])
+    if (nodes[a] && nodes[b]) path(nodes[a], nodes[b], false)
+  // 支线（垂直下连）：CEO → ⑦日报出报（巡检）、A4 → ⑥知识库（查库）
+  for (const [a, b] of [['CEO', 'A7'], ['A4', 'A6']])
+    if (nodes[a] && nodes[b]) path(nodes[a], nodes[b], true)
 }
 onMounted(() => { load(); timer = setInterval(load, 15000); window.addEventListener('resize', drawLines) })
 onUnmounted(() => { clearInterval(timer); window.removeEventListener('resize', drawLines) })
@@ -229,6 +249,9 @@ async function patchAsyncTasks() {
 </script>
 
 <style scoped>
+/* 拓扑左→右业务链布局：第1行 主链（主管→CEO→A1→A2→A4→A5）；第2行 支线（A7 第2列 / A6 第5列）。
+   节点视觉样式沿用 main.css（customs-node / ceo-node / agent-card），此处只管排布 */
+.flow-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 14px; align-items: start; }
 .ov-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 14px; }
 .demo-btn { flex: none; font-weight: 600; }
 .modal-mask {

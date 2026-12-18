@@ -27,6 +27,7 @@ export const endpoints = {
   humanReview: (id, body) => api.post(`/api/v1/tasks/${id}/human-review`, body, { idem: true }),
   runTask: (id, body) => api.post(`/api/v1/tasks/${id}/run`, body, { idem: true }),
   globalSearch: q => api.get('/api/v1/search', { q }),
+  declaration: parcel => api.get(`/api/v1/declarations/${parcel}`),   // ① 申报原文（工单弹窗「包裹详情」）
 
   // ---- 图像接入（ingest.py） ---------------------------------------------------------------
   ingestSubmit: body => api.post('/api/v1/ingest', body, { idem: true }),
