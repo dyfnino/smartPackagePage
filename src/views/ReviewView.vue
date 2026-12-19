@@ -55,12 +55,12 @@
           <button class="btn" @click="closeWoModal">关闭</button>
         </div>
         <div class="error-box" v-if="woModal.error">{{ woModal.error }}</div>
-        <div class="muted" v-if="woModal.loading">加载中…</div>
 
-        <div class="wo-grid" v-if="woModal.wo && !woModal.loading">
+        <div class="wo-grid" v-if="woModal.wo">
           <div>
             <h4 style="margin:0 0 6px">X 光图（AI 检出目标已画框）</h4>
-            <XrayImageBoxes :image-url="woModal.imageUrl" :objects="woModal.objects" />
+            <div class="muted xray-ph" v-if="woModal.loading && !woModal.imageUrl">图像加载中…</div>
+            <XrayImageBoxes v-else :image-url="woModal.imageUrl" :objects="woModal.objects" />
             <div style="margin-top:8px;font-size:13px">
               审图结论：<b>{{ woModal.wo?.xray?.label || woModal.wo?.xray?.category || '—' }}</b>
               · 置信度 {{ woModal.wo?.xray?.confidence ?? '—' }}
@@ -88,7 +88,7 @@
               发件：{{ woModal.decl.sender?.companyName || '—' }} · 收件：{{ woModal.decl.recipient?.companyName || '—' }}<br/>
               币制 {{ woModal.decl.currencyCode || '—' }} · 毛重 {{ woModal.decl.grossWeight || '—' }} {{ woModal.decl.weightUnit || '' }}
             </div>
-            <div class="muted" v-else style="font-size:12px">申报原文不可用</div>
+            <div class="muted" style="font-size:12px" v-if="!woModal.decl">{{ woModal.loading ? '申报原文加载中…' : '申报原文不可用' }}</div>
             <table v-if="goods.length" style="margin-top:6px">
               <thead><tr><th>品名</th><th>数量</th><th>单价</th><th>HS编码</th></tr></thead>
               <tbody><tr v-for="(g, i) in goods" :key="i">
@@ -154,7 +154,8 @@ async function onWoSelect(row) {
   woModal.show = true
   woModal.loading = true
   woModal.error = ''
-  woModal.wo = null; woModal.task = null; woModal.decl = null; woModal.imageUrl = ''; woModal.objects = []
+  woModal.wo = row                                   // 行内已有工单号/包裹号/状态/AI建议：立即渲染，避免空白加载态
+  woModal.task = null; woModal.decl = null; woModal.imageUrl = ''; woModal.objects = []
   woForm.decision = 'PASS'; woForm.opinion = ''; woMsg.value = ''
   const [woR, taskR, declR] = await Promise.allSettled([
     endpoints.workOrder(row.parcel_id),
@@ -162,7 +163,7 @@ async function onWoSelect(row) {
     endpoints.declaration(row.parcel_id),
   ])
   if (woR.status === 'fulfilled') {
-    woModal.wo = woR.value
+    woModal.wo = { ...row, ...woR.value }            // 接口全文覆盖行数据（xray/verify/images 等明细）
     woModal.imageUrl = woR.value?.images?.[0]?.url || ''
   } else {
     woModal.error = `工单详情加载失败：${woR.reason?.code || ''} ${woR.reason?.message || woR.reason}`
@@ -248,6 +249,7 @@ async function submit() {
 .wo-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
 .wo-grid { display: grid; grid-template-columns: 1fr 1.15fr; gap: 16px; }
 .xray-img { width: 100%; max-height: 300px; object-fit: contain; background: #111; border-radius: 6px; display: block; }
+.xray-ph { width: 100%; aspect-ratio: 10 / 7; background: #111; border-radius: 6px; display: flex; align-items: center; justify-content: center; font-size: 12px; }
 .obj-tag { display: inline-block; margin: 0 6px 4px 0; padding: 1px 7px; background: rgba(64, 158, 255, .12);
   border-radius: 3px; font-size: 12px; }
 .wo-grid table { width: 100%; font-size: 12px; }
