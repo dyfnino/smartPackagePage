@@ -36,7 +36,7 @@
           <div class="ceo-desc">过机触发 · 放行 / 查验指令</div>
         </div>
         <div class="ceo-node" data-agent="CEO">
-          <div class="ceo-title">CEO Agent <TrafficLight :light="ov.light || 'OK'" /></div>
+          <div class="ceo-title">CEO Agent <TrafficLight :light="ov.light?.agents?.CEO || 'OK'" /></div>
           <div class="ceo-desc">编排 · 台账唯一写者 · 每小时巡检</div>
         </div>
         <div class="agent-col" v-for="a in mainChain" :key="a.key" :data-agent="a.key">
