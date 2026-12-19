@@ -18,18 +18,31 @@
     <CursorTable ref="woTable" title="人工工单（⑤，按包裹号决策）" :fetcher="fetchWorkOrders" :columns="woCols"
       :on-row-click="true" @row-click="onWoSelect" style="margin-top:14px" />
 
-    <!-- 复核提交抽屉（简化为内联表单） -->
+    <!-- 复核提交抽屉（简化为内联表单）：附 X 光图 + AI 检出目标画框 -->
     <div class="card" style="margin-top:14px" v-if="selected">
       <h3>复核提交 · {{ selected.task_id }}</h3>
-      <div class="muted" style="margin-bottom:10px">
-        AI 结论：{{ selected.label }}（置信度 {{ selected.ai_confidence ?? '—' }}）· 状态 {{ STATUS_CN[selected.status] || selected.status }}
-      </div>
-      <div class="toolbar">
-        <select v-model="form.review_action" style="width: 170px">
-          <option value="无嫌疑">无嫌疑（采信 AI）</option><option value="有嫌疑">有嫌疑（人工改判）</option>
-        </select>
-        <input v-model="form.overturn_reason" placeholder="复核意见 / 改判原因（必填）" style="flex:1" />
-        <button class="btn primary" @click="submit" :disabled="busy">提交复核</button>
+      <div style="display:grid; grid-template-columns: 1.1fr 1fr; gap:16px">
+        <div>
+          <div class="muted" v-if="selImage.loading" style="font-size:12px">图像加载中…</div>
+          <XrayImageBoxes :image-url="selImage.imageUrl" :objects="selImage.objects" v-else />
+        </div>
+        <div>
+          <div class="muted" style="margin-bottom:10px">
+            AI 结论：{{ selected.label }}（置信度 {{ selected.ai_confidence ?? '—' }}）· 状态 {{ STATUS_CN[selected.status] || selected.status }}
+          </div>
+          <div class="muted" style="margin-bottom:10px" v-if="selImage.objects.length">
+            检出 {{ selImage.objects.length }} 个目标：<span v-for="(o, i) in selImage.objects" :key="i" class="obj-tag">
+              {{ o.label || o.category }} {{ o.confidence != null ? (Number(o.confidence) * 100).toFixed(0) + '%' : '' }}{{ o.count > 1 ? ` ×${o.count}` : '' }}
+            </span>
+          </div>
+          <div class="toolbar">
+            <select v-model="form.review_action" style="width: 170px">
+              <option value="无嫌疑">无嫌疑（采信 AI）</option><option value="有嫌疑">有嫌疑（人工改判）</option>
+            </select>
+            <input v-model="form.overturn_reason" placeholder="复核意见 / 改判原因（必填）" style="flex:1" />
+            <button class="btn primary" @click="submit" :disabled="busy">提交复核</button>
+          </div>
+        </div>
       </div>
       <span class="tag ok" v-if="msg && !msg.startsWith('E')">{{ msg }}</span>
     </div>
@@ -46,9 +59,8 @@
 
         <div class="wo-grid" v-if="woModal.wo && !woModal.loading">
           <div>
-            <h4 style="margin:0 0 6px">X 光图</h4>
-            <img class="xray-img" v-if="woModal.imageUrl" :src="woModal.imageUrl" alt="X 光图" />
-            <div class="muted" v-else style="font-size:12px">图像地址不可用（{{ woModal.wo?.images?.[0] || '无' }}）</div>
+            <h4 style="margin:0 0 6px">X 光图（AI 检出目标已画框）</h4>
+            <XrayImageBoxes :image-url="woModal.imageUrl" :objects="woModal.objects" />
             <div style="margin-top:8px;font-size:13px">
               审图结论：<b>{{ woModal.wo?.xray?.label || woModal.wo?.xray?.category || '—' }}</b>
               · 置信度 {{ woModal.wo?.xray?.confidence ?? '—' }}
@@ -103,6 +115,7 @@
 import { ref, reactive, computed } from 'vue'
 import { endpoints } from '../api/endpoints'
 import CursorTable from '../components/CursorTable.vue'
+import XrayImageBoxes from '../components/XrayImageBoxes.vue'
 import { fmtTime } from '../utils/time'
 
 const STATUS_CN = { WAIT_HUMAN: '待复核', DELIVERED: '已交付' }
@@ -114,8 +127,22 @@ const woTable = ref(null), woMsg = ref('')
 const woForm = reactive({ decision: 'PASS', opinion: '' })
 const woBusy = ref(false)
 
+// ---- 复核提交区：选中行后拉任务详情（预签名图 URL + xray.objects）用于画框 ----
+const selImage = reactive({ loading: false, imageUrl: '', objects: [] })
+async function loadSelImage(row) {
+  selImage.loading = true
+  selImage.imageUrl = ''
+  selImage.objects = []
+  try {
+    const d = await endpoints.task(row.task_id)
+    selImage.imageUrl = d?.task?.image_url || ''
+    selImage.objects = d?.xray?.objects || []
+  } catch (e) { /* 图像加载失败不打断复核提交 */ }
+  selImage.loading = false
+}
+
 // ---- ⑤ 工单终裁弹窗：工单详情 + 任务（X 光图预签名 URL）+ 申报原文 三路并行加载 ----
-const woModal = reactive({ show: false, loading: false, error: '', wo: null, task: null, decl: null, imageUrl: '' })
+const woModal = reactive({ show: false, loading: false, error: '', wo: null, task: null, decl: null, imageUrl: '', objects: [] })
 const reasons = computed(() => (woModal.task?.versions_json?.basis || []).filter(Boolean))
 const goods = computed(() => woModal.decl?.packageInformation?.packageGoodsList || [])
 
@@ -127,7 +154,7 @@ async function onWoSelect(row) {
   woModal.show = true
   woModal.loading = true
   woModal.error = ''
-  woModal.wo = null; woModal.task = null; woModal.decl = null; woModal.imageUrl = ''
+  woModal.wo = null; woModal.task = null; woModal.decl = null; woModal.imageUrl = ''; woModal.objects = []
   woForm.decision = 'PASS'; woForm.opinion = ''; woMsg.value = ''
   const [woR, taskR, declR] = await Promise.allSettled([
     endpoints.workOrder(row.parcel_id),
@@ -144,6 +171,7 @@ async function onWoSelect(row) {
     const d = taskR.value
     woModal.task = d?.task || d
     woModal.imageUrl = woModal.imageUrl || d?.task?.image_url || ''
+    woModal.objects = d?.xray?.objects || []      // 任务详情里的审图全文（含 objects 画框数据）
   }
   if (declR.status === 'fulfilled') woModal.decl = declR.value
   woModal.loading = false
@@ -177,6 +205,7 @@ function onSelect(row) {
   msg.value = ''
   form.review_action = '无嫌疑'
   form.overturn_reason = ''
+  loadSelImage(row)                            // 拉该任务的 X 光图与 objects 画框数据
 }
 
 const fetchFindings = cursor => endpoints.xrayFindings({ status: status.value, cursor })
@@ -219,6 +248,8 @@ async function submit() {
 .wo-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
 .wo-grid { display: grid; grid-template-columns: 1fr 1.15fr; gap: 16px; }
 .xray-img { width: 100%; max-height: 300px; object-fit: contain; background: #111; border-radius: 6px; display: block; }
+.obj-tag { display: inline-block; margin: 0 6px 4px 0; padding: 1px 7px; background: rgba(64, 158, 255, .12);
+  border-radius: 3px; font-size: 12px; }
 .wo-grid table { width: 100%; font-size: 12px; }
 .wo-grid th, .wo-grid td { padding: 4px 6px; text-align: left; border-bottom: 1px solid #eee; }
 </style>

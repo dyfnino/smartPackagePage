@@ -151,7 +151,7 @@ const conclusions = computed(() => {
   const pick = (k, b) => (v[k] ? { text: v[k], basis: (v[b] || []).join('；') } : null)
   return Object.fromEntries(Object.entries({
     'A1 申报': pick('declaration_conclusion'),
-    'A2 审图': xray.value ? { text: `${xray.value.label || xray.value.ai_category}（${xray.value.status}）`, basis: `置信度 ${xray.value.ai_confidence ?? '—'} · ${xray.value.review_action || '未复核'}` } : pick('xray_conclusion'),
+    'A2 审图': xray.value ? { text: xrayText(xray.value), basis: `综合置信度 ${xray.value.ai_confidence ?? '—'} · ${xray.value.review_action || '未复核'}` } : pick('xray_conclusion'),
     'A3 电商': pick('ecom_conclusion'), 'A4 查验': pick('verify_conclusion'),
     'A5 工单': workOrder.value ? { text: `工单 ${workOrder.value.work_order_id}（${workOrder.value.status}）`, basis: `AI 建议 ${workOrder.value.ai_decision} · ${workOrder.value.ai_risk_level}` } : pick('workorder_conclusion'),
     '网关': { text: v.gateway_branch, basis: (v.basis || []).join('；') },
@@ -163,6 +163,12 @@ const timelineSteps = computed(() => (Array.isArray(timeline.value) ? timeline.v
   status: /PASS|DONE|OK/.test(e.reason || '') ? 'done' : /FAIL|ERROR/.test(e.reason || '') ? 'fail' : 'done',
   tag: e.event_type,
 })))
+function xrayText(x) {
+  const objs = x.objects || []
+  if (!objs.length) return `${x.label || x.ai_category}（${x.status}）`
+  const list = objs.map(o => `${o.label || o.category}（置信度 ${o.confidence != null ? Number(o.confidence).toFixed(2) : '—'}）`).join('、')
+  return `${list} · ${objs.length} 个目标（${x.status}）`
+}
 
 onMounted(async () => {
   try { await refreshAll() } catch (e) { error.value = `${e.code || ''} ${e.message}` }
